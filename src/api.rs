@@ -11,7 +11,7 @@ fn arr(items: Vec<String>) -> String {
     format!("[{}]", items.join(","))
 }
 
-pub fn state(r: &mut Repo) -> Result<String> {
+pub fn state(r: &mut Repo, contact_host: bool) -> Result<String> {
     let c = crate::ops::changes(r)?;
     let mut changes = Vec::new();
     for (kind, list) in [("added", &c.added), ("changed", &c.changed), ("removed", &c.removed)] {
@@ -35,7 +35,7 @@ pub fn state(r: &mut Repo) -> Result<String> {
     let team = match client::load_remote(r)? {
         None => "null".to_string(),
         Some(rem) => {
-            let online = client::fetch(r, &rem).is_ok();
+            let online = !contact_host || client::fetch(r, &rem).is_ok();
             let v = client::replay(r)?;
             let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).unwrap_or_default();
             let decider = !me.is_empty() && v.org.in_group(&me, &v.org.gov_group());
@@ -462,7 +462,7 @@ pub fn run(a: &Args) -> Result<()> {
         }
         "state" => {
             let mut r = open_repo()?;
-            println!("{}", state(&mut r)?);
+            println!("{}", state(&mut r, !a.has("--offline"))?);
         }
         "diff" => {
             let r = open_repo()?;

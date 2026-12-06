@@ -12,6 +12,14 @@ Each project has a team key that only members hold. The host stores and passes o
 
 Ehiko also splits files into pieces of varying size and pads each piece, so that the size of what is stored reveals as little as possible about what is inside.
 
+### When you work stays hidden
+
+Encryption hides what you send, but the host could still see when you send it and how big it is. Cover traffic hides this. While it runs, your computer sends one small encrypted message on a fixed clock, every 5 minutes by default. When you share a change, approve or comment, your action takes the place of the next empty message.
+
+All of these messages have the same size. A large save is split into equal pieces, and each piece goes out in place of one empty message. Teammates' computers put the pieces back together. To the host, a busy afternoon and an idle one look the same.
+
+The VS Code extension runs cover traffic while VS Code is open. In the terminal, `ehiko cover` starts it. The cost is speed: shared changes wait for the next message, and large saves take one message per piece.
+
 ### Reviews are anonymous
 
 When you approve, comment on or like a change, Ehiko attaches a mathematical proof that the action came from one of the team's members. The proof does not reveal which member.
@@ -100,7 +108,13 @@ The identity key sits in an envelope that is opened with an OPRF (2HashDH) and A
 
 ### Blocks
 
-Blocks have heights instead of timestamps. They are hash-linked and signed. Each block is one anonymity round, in which submissions are shuffled. With `ehiko cover`, each member sends one message per block, and real and empty messages have the same size.
+Blocks have heights instead of timestamps. They are hash-linked and signed. Each block is one anonymity round, in which submissions are shuffled.
+
+### Cover traffic
+
+Cover rounds follow the wall clock. With `ehiko cover --every 5m`, each member sends one anonymous message at each multiple of 5 minutes, so the messages of a team that uses the same interval arrive together and land in the same block. Actions are queued in an encrypted outbox and take the place of empty messages. While cover traffic runs, commands that queue an action work from the copy of the history on your computer and do not contact the host.
+
+Anonymous payloads are padded to one size, which is Padmé(16 KiB + 64 bytes per member). An action that does not fit is split into parts of that size. The parts form a hash chain: each part carries the hash of the next one, and the first part starts the chain. Members' computers only accept a part whose hash matches the chain, so another member is stopped from slipping a forged part into someone's upload. The joined action must still carry a valid ring proof. Unfinished chains are dropped after 1,000 blocks without progress. If the team changes while a large save is on its way, the sender signs it again for the new team and starts over.
 
 After verifying the history, a computer saves an encrypted checkpoint, so the next check only has to process new blocks.
 

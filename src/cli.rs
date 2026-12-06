@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 const VALUE_FLAGS: &[&str] = &[
     "-m", "--message", "--desc", "-n", "--server", "--relay", "--account", "--to", "--groups", "--threshold",
-    "--reason", "--model", "--listen", "--data", "--block-ms", "--org", "--on", "--group", "--key",
+    "--reason", "--every", "--model", "--listen", "--data", "--block-ms", "--org", "--on", "--group", "--key",
     "--preset", "--hours", "--port", "--every", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove",
 ];
 
@@ -144,7 +144,7 @@ Peer network
 More
   login NAME / logout / recover NAME
   audit request ID --reason TEXT / audit approve ID    logged unmasking
-  cover                      send cover traffic (hides when you act)
+  cover [--every 5m]         send cover messages on a fixed clock (hides when you act and how big your saves are)
   heads / witness LINE       check the host shows everyone the same history
   assist title | explain | check      local AI (Ollama): a save message, your changes in plain words, mistakes before saving
   assist prompt TEXT [--file PATH] [--changes] | pull MODEL | file PATH | summarize VERSION [BASE] | catchup [N] | resolve FILE | paraphrase TEXT | status | model NAME
@@ -206,6 +206,7 @@ pub fn run(argv: Vec<String>) -> Result<()> {
 fn dispatch(argv: &[String]) -> Result<()> {
     let cmd = git_name(argv[0].as_str());
     let mut a = Args::parse(&argv[1..])?;
+    crate::client::set_direct(a.has("--now"));
     if matches!(argv[0].as_str(), "push" | "pull" | "fetch") {
         a.pos.retain(|p| p != "origin");
     }

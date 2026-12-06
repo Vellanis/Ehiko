@@ -11,7 +11,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
     <td width="33%" valign="top">
       <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/encrypted.png" width="32" alt=""><br>
       <b>Private history</b><br>
-      Keep versions of your files on a host that only sees encrypted data.
+      Keep versions of your files on a host that stores them only in encrypted form.
     </td>
     <td width="33%" valign="top">
       <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/anonymous.png" width="32" alt=""><br>
@@ -42,6 +42,12 @@ Click the **E** icon in the activity bar to open Ehiko. Type what you changed an
 
 Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it without names, and members' computers check the team's rules. The [how it works](https://github.com/Vellanis/Ehiko/blob/main/docs/HOW_IT_WORKS.md) page explains the details.
 
+## What the host can see
+
+The host stores your files, file names, save messages, comments and votes in encrypted form, and it does not learn which member did what. While VS Code is open, the extension sends a small encrypted message every 5 minutes, and your shared changes, approvals and comments take the place of these messages. Large saves go out in equal pieces. This hides when you work and how big your saves are, but a shared change can take around 5 minutes to reach your team. You can change the pace or turn this off with the **Cover Traffic** settings.
+
+The host can still see when your editor is open, your network address, the time of team changes such as joins and votes, and the total size of the history. The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page lists the rest.
+
 ## Get started
 
 Ehiko has no downloads yet, so you build the program from its source code. The [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows how. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and send them the code.
@@ -50,4 +56,4 @@ Ehiko has no downloads yet, so you build the program from its source code. The [
 
 The source code and all the documentation are in the [original Ehiko repository](https://github.com/Vellanis/Ehiko). If you find a bug or have an idea, please open an [issue](https://github.com/Vellanis/Ehiko/issues). Ehiko and this extension are free software under the [GNU Affero General Public License, version 3](https://github.com/Vellanis/Ehiko/blob/main/LICENSE).
 
-> **Ehiko is an early prototype and has not been audited.** The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page explains where its protection currently ends.
+> **Ehiko is experimental and has not been audited.** The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page explains where its protection currently ends.

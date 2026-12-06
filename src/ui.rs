@@ -234,7 +234,7 @@ fn handle(mut c: TcpStream, token: &str, port: u16, root: &PathBuf) -> Result<()
     }
     let json = |body: String| -> (String, Vec<u8>) { ("application/json".into(), body.into_bytes()) };
     let out: std::result::Result<(String, Vec<u8>), String> = match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/api/state") => match open_at(root).and_then(|mut r| crate::api::state(&mut r)) {
+        ("GET", "/api/state") => match open_at(root).and_then(|mut r| crate::api::state(&mut r, true)) {
             Ok(s) => Ok(json(s)),
             Err(e) => Err(e.to_string()),
         },

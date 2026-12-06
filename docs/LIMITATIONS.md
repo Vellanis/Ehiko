@@ -12,10 +12,19 @@ The validator mode is the newest part and needs review most of all. It is tested
 
 - Anonymity is weak in small teams. In a team of three, an anonymous approval narrows things down a lot. It works better with about twenty members or more.
 - Writing style can give you away. `ehiko assist paraphrase` can rewrite a comment to help with this.
-- Without `ehiko cover`, the host learns in which time windows you were active, although not what you did.
-- Large changes can be told apart by their size group.
-- The host sees how often you sync.
+- Cover traffic runs while VS Code is open or while `ehiko cover` runs. The host can see when it runs, so it learns when your editor is open, but not when you work within that time.
+- Without cover traffic, the host learns when you act and roughly how big each save is.
+- Teammates should use the same cover interval, because a different pace can help tell members apart.
+- Joining, inviting, team votes and key changes are signed and go out right away, so the host sees when they happen.
+- The host sees each member's network address unless the team uses a relay. It also sees how much encrypted data the team stores in total.
+- The extension checks the host on a fixed timer. Commands you run in the terminal contact the host when you run them, unless cover traffic queues them.
 - Peers in the peer network see each other's IP addresses.
+
+## Cover traffic is slower
+
+With cover traffic, a shared change waits for the next cover message, which is up to 5 minutes at the default pace. A large save goes out one piece per message. A save of 100 KB needs about seven pieces, which takes about half an hour. A first upload of a big project can take days. Adding `--now` to a command sends it right away, and then the host sees when you sent it and roughly how big it is.
+
+Cover messages are stored in the history. At the default pace, that is about 5 MB a day for each member while cover traffic runs.
 
 ## What the host can still do
 

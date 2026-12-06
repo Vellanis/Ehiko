@@ -19,7 +19,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
     <td width="33%" valign="top">
       <img src="docs/assets/icons/encrypted.svg" width="32" alt=""><br>
       <b>Private history</b><br>
-      Keep versions of your files on a host that only sees encrypted data.
+      Keep versions of your files on a host that stores them only in encrypted form.
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/icons/anonymous.svg" width="32" alt=""><br>
@@ -52,6 +52,12 @@ This is the Ehiko extension for VS Code. You type what you changed and press **S
 </p>
 
 Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it without names, and members' computers check the team's rules. The [how it works](docs/HOW_IT_WORKS.md) page explains the details.
+
+## What the host can see
+
+The host stores your files, file and folder names, save messages, comments and votes in encrypted form, and it does not learn which member did what. While VS Code is open, the extension sends small encrypted messages on a fixed clock, and your actions take their place. Large saves go out in equal pieces. This hides when you work and how big your saves are, at the cost of speed: a shared change can take around 5 minutes to arrive.
+
+The host can still see when your editor is open, your network address unless you use a relay, the time of team changes such as joins and votes, and the total size of the history. The [limitations](docs/LIMITATIONS.md) page lists the rest.
 
 ## Get started
 

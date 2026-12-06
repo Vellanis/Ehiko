@@ -1,12 +1,12 @@
 use crate::chain::{AuditRound, GovOp, Hash, Member, OrgState};
-use crate::client::{AnonRec, Approval, CommentRec, Proposal, UnmaskRec, View};
+use crate::client::{AnonRec, Approval, CommentRec, Orphan, PartChain, Proposal, UnmaskRec, View};
 use crate::crypto::Point;
 use crate::store::Id;
 use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAGIC: &[u8; 4] = b"EHC5";
+const MAGIC: &[u8; 4] = b"EHC6";
 
 pub struct Checkpoint {
     pub height: u64,
@@ -310,6 +310,14 @@ fn encode_view(e: &mut Enc, v: &View) {
     events(e, &v.events);
     events(e, &v.invalid);
     e.raw(&v.token_key);
+    e.u32(v.parts.len() as u32);
+    for (k, c) in &v.parts {
+        e.raw(k).u32(c.total).u32(c.have).bytes(&c.data).u64(c.last);
+    }
+    e.u32(v.orphans.len() as u32);
+    for (k, o) in &v.orphans {
+        e.raw(k).u64(o.height).raw(&o.eid).u64(o.epoch).u32(o.index).u32(o.total).raw(&o.next).bytes(&o.data);
+    }
 }
 
 fn decode_view(d: &mut Dec) -> Result<View> {
@@ -392,6 +400,14 @@ fn decode_view(d: &mut Dec) -> Result<View> {
     v.events = get_events(d)?;
     v.invalid = get_events(d)?;
     v.token_key = d.arr32()?;
+    for _ in 0..d.u32()? {
+        let k = d.arr32()?;
+        v.parts.insert(k, PartChain { total: d.u32()?, have: d.u32()?, data: d.bytes()?, last: d.u64()? });
+    }
+    for _ in 0..d.u32()? {
+        let k = d.arr32()?;
+        v.orphans.insert(k, Orphan { height: d.u64()?, eid: d.arr32()?, epoch: d.u64()?, index: d.u32()?, total: d.u32()?, next: d.arr32()?, data: d.bytes()? });
+    }
     Ok(v)
 }
 

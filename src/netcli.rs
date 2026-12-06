@@ -80,7 +80,7 @@ fn report(rep: &UpdateReport) {
 fn submitted(s: &Submitted, what: &str) {
     match s {
         Submitted::Included(h) => println!("{what} — sealed in block #{h}"),
-        Submitted::Queued => println!("{what} — {}", client::queued_note("queued; it goes out with cover traffic next block")),
+        Submitted::Queued => println!("{what} — {}", client::queued_note("queued; it goes out with the next cover message")),
     }
 }
 
@@ -232,7 +232,11 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
         "audit" => cmd_audit(a)?,
         "cover" => {
             let mut r = open_repo()?;
-            client::cover_loop(&mut r)?;
+            let every = match a.get("--every") {
+                Some(t) => client::parse_every(t)?,
+                None => client::DEFAULT_COVER_SECS,
+            };
+            client::cover_loop(&mut r, every)?;
         }
         "heads" => {
             let mut r = open_repo()?;

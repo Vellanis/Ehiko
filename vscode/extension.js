@@ -151,9 +151,10 @@ class Project {
     return path.basename(this.root);
   }
 
-  async refresh() {
-    const s = await json(this.root, ["api", "state"]);
+  async refresh(offline) {
+    const s = await json(this.root, offline ? ["api", "state", "--offline"] : ["api", "state"]);
     if (!s) return;
+    if (offline && s.team && this.state && this.state.team) s.team.online = this.state.team.online;
     this.prev = this.state;
     this.state = s;
     const conflicted = new Set(s.conflicts);
@@ -279,14 +280,15 @@ async function act(project, args, title, opts = {}) {
     vscode.window.showErrorMessage(firstLine(msg, "ehiko failed") + (fix ? " " + fix.trim() : ""), "Show details").then(x => x && output.show());
   }
   if (r.ok && TOUCHES_FILES.has(args[0])) await syncOpenEditors(project);
-  await refreshAll();
+  await refreshAll(true);
   return r;
 }
 
 const trees = {};
 
-async function refreshAll() {
-  await Promise.all(projects.map(p => p.refresh()));
+async function refreshAll(offline) {
+  await Promise.all(projects.map(p => p.refresh(offline)));
+  syncCover();
   const p = pick();
   await setContext("ehiko.hasProject", projects.length > 0);
   await setContext("ehiko.hasTeam", !!(p && p.state && p.state.team));
@@ -706,7 +708,7 @@ async function sendGraph() {
 
 async function needsClean(p, what) {
   await saveEditors(p);
-  await p.refresh();
+  await p.refresh(true);
   const n = p.state ? p.state.changes.length : 0;
   if (!n) return true;
   const a = await vscode.window.showWarningMessage(`You have ${n} unsaved change${n === 1 ? "" : "s"}. To ${what}, ehiko first keeps them as a version on this computer, so nothing is lost.`, { modal: true }, "Keep them, then continue");
@@ -906,6 +908,7 @@ function activate(context) {
   });
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration("ehiko.palette") || e.affectsConfiguration("ehiko.accentColor") || e.affectsConfiguration("ehiko.teamColor")) pushPalette();
+    if (e.affectsConfiguration("ehiko.coverTraffic") || e.affectsConfiguration("ehiko.coverMinutes")) syncCover();
   }));
   cmd("ehiko.moreActions", async () => {
     const p = pick();
@@ -1212,7 +1215,7 @@ function activate(context) {
   const soon = uri => {
     if (uri && /[\\/]\.ehiko([\\/]|$)/.test(uri.fsPath)) return;
     clearTimeout(timer);
-    timer = setTimeout(() => refreshAll(), 700);
+    timer = setTimeout(() => refreshAll(true), 700);
   };
   watcher.onDidChange(soon);
   watcher.onDidCreate(soon);
@@ -1227,6 +1230,51 @@ function activate(context) {
   checkInstalled().then(ok => { if (ok) discover(); });
 }
 
-function deactivate() {}
+const covers = new Map();
+
+function coverMinutes() {
+  return Math.max(1, Number(cfg("coverMinutes")) || 5);
+}
+
+function syncCover() {
+  const on = cfg("coverTraffic") !== false;
+  const every = `${coverMinutes()}m`;
+  for (const [root, c] of covers) {
+    const p = projects.find(x => x.root === root);
+    const wanted = on && p && p.state && p.state.team;
+    if (c.child && (!wanted || c.every !== every)) {
+      c.child.kill();
+      covers.delete(root);
+    }
+  }
+  if (!on) return;
+  for (const p of projects) {
+    if (!p.state || !p.state.team) continue;
+    const c = covers.get(p.root);
+    if (c && (c.child || Date.now() - c.ended < 60000)) continue;
+    let child;
+    try {
+      child = cp.spawn(exe(), ["cover", "--every", every], { cwd: p.root, env: { ...process.env, EHIKO_INTERACTIVE: "0" }, stdio: "ignore", windowsHide: true });
+    } catch (e) {
+      covers.set(p.root, { child: null, every, ended: Date.now() });
+      continue;
+    }
+    const entry = { child, every, ended: 0 };
+    covers.set(p.root, entry);
+    const done = () => {
+      if (entry.child) {
+        entry.child = null;
+        entry.ended = Date.now();
+      }
+    };
+    child.on("exit", done);
+    child.on("error", done);
+  }
+}
+
+function deactivate() {
+  for (const c of covers.values()) if (c.child) c.child.kill();
+  covers.clear();
+}
 
 module.exports = { activate, deactivate, _test: { graphHtml, firstLine } };

@@ -498,7 +498,7 @@ pub fn propose(_a: &Args) -> Result<()> {
                 println!("  it needed no approvals — main is now {}", vshort(&head));
             }
         }
-        Submitted::Queued => println!("proposal {}", client::queued_note("queued; it goes out with cover traffic next block")),
+        Submitted::Queued => println!("proposal {}", client::queued_note("queued; it goes out with the next cover message")),
     }
     Ok(())
 }

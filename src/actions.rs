@@ -30,6 +30,7 @@ pub enum Body {
     Approve { version: Id, group: String, changes: Vec<Id> },
     Comment { thread: Id, text: String },
     Like { target: Id },
+    Part { index: u32, total: u32, next: [u8; 32], data: Vec<u8> },
 }
 
 #[derive(Clone, Debug)]
@@ -81,6 +82,9 @@ impl Body {
             Body::Like { target } => {
                 e.u8(4).raw(target);
             }
+            Body::Part { index, total, next, data } => {
+                e.u8(5).u32(*index).u32(*total).raw(next).bytes(data);
+            }
         }
     }
 
@@ -103,13 +107,14 @@ impl Body {
             2 => Body::Approve { version: d.arr32()?, group: d.str()?, changes: get_ids(d)? },
             3 => Body::Comment { thread: d.arr32()?, text: d.str()? },
             4 => Body::Like { target: d.arr32()? },
+            5 => Body::Part { index: d.u32()?, total: d.u32()?, next: d.arr32()?, data: d.bytes()? },
             k => bail!("unknown action {k}"),
         })
     }
 
     pub fn statement(&self) -> (Vec<String>, Vec<Point>) {
         match self {
-            Body::Null => (vec![], vec![]),
+            Body::Null | Body::Part { .. } => (vec![], vec![]),
             Body::Send { changes, groups, .. } => {
                 let g = if groups.is_empty() { vec![EVERYONE.to_string()] } else { groups.clone() };
                 (g, changes.iter().map(author_base).collect())
@@ -148,7 +153,7 @@ impl Action {
     }
 
     pub fn verify(&self, org: &OrgState, epoch: u64) -> Result<()> {
-        if let Body::Null = self.body {
+        if matches!(self.body, Body::Null | Body::Part { .. }) {
             return Ok(());
         }
         let p = self.proof.as_ref().ok_or_else(|| err!("missing proof"))?;
@@ -197,8 +202,40 @@ impl Action {
     }
 }
 
+pub const PAYLOAD_BASE: usize = 16 * 1024;
+
 pub fn min_payload(members: usize) -> usize {
-    padme(64 * members + 4096)
+    padme(64 * members + PAYLOAD_BASE)
+}
+
+pub fn part_hash(index: u32, total: u32, next: &[u8; 32], data: &[u8]) -> [u8; 32] {
+    hash_parts("ehiko 2026 part", &[&index.to_le_bytes(), &total.to_le_bytes(), next, data])
+}
+
+pub fn part_capacity(members: usize) -> usize {
+    let empty = Action { body: Body::Part { index: 0, total: 0, next: [0; 32], data: Vec::new() }, audit_round: 0, proof: None };
+    min_payload(members) - 4 - empty.encode().len()
+}
+
+pub fn needs_parts(action: &Action, members: usize) -> bool {
+    action.encode().len() + 4 > min_payload(members)
+}
+
+pub fn split(action: &Action, members: usize) -> Vec<Action> {
+    let raw = action.encode();
+    let cap = part_capacity(members).max(1);
+    let pieces: Vec<&[u8]> = raw.chunks(cap).collect();
+    let total = pieces.len() as u32;
+    let mut out = Vec::with_capacity(pieces.len());
+    let mut next = [0u8; 32];
+    for (i, data) in pieces.iter().enumerate().rev() {
+        let index = i as u32;
+        let h = part_hash(index, total, &next, data);
+        out.push(Action { body: Body::Part { index, total, next, data: data.to_vec() }, audit_round: 0, proof: None });
+        next = h;
+    }
+    out.reverse();
+    out
 }
 
 pub fn seal_payload(keys: &Keyring, action: &Action, members: usize) -> Result<Vec<u8>> {

@@ -2,7 +2,7 @@
   "name": "ehiko",
   "displayName": "Ehiko",
   "description": "Private, encrypted and anonymous version control inside VS Code.",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -779,6 +779,17 @@
           "default": 30,
           "minimum": 10,
           "description": "How often to check the team for new proposals and people waiting to join."
+        },
+        "ehiko.coverTraffic": {
+          "type": "boolean",
+          "default": true,
+          "description": "Send small encrypted cover messages on a fixed clock while VS Code is open. This hides from the host when you work and how big your saves are. Shared changes, approvals and comments wait for the next cover message."
+        },
+        "ehiko.coverMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Minutes between cover messages. Use the same value as your teammates. A shorter time sends changes sooner but stores more on the host."
         },
         "ehiko.notifications": {
           "type": "boolean",

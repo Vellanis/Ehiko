@@ -148,24 +148,37 @@ fn team_end_to_end() {
     e.run("bob", ".", &["help"]);
 
     c.section("cover traffic hides timing and size");
-    let cov = e.spawn("bob", "bob-proj", &["cover"], "cover.log");
-    std::thread::sleep(std::time::Duration::from_millis(2000));
+    let cov = e.spawn("bob", "bob-proj", &["cover", "--every", "1s"], "cover.log");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
     let o = e.run("bob", "bob-proj", &["comment", &p2, "covered comment"]);
     c.check("commands queue behind cover traffic", o.contains("queued"), &o);
-    std::thread::sleep(std::time::Duration::from_millis(2500));
+    let big: String = (0..2500).map(|i| format!("line {i} {:016x}\n", (i as u64).wrapping_mul(0x9e3779b97f4a7c15))).collect();
+    e.write("bob-proj/big.txt", &big);
+    e.run("bob", "bob-proj", &["record", "-m", "Big file"]);
+    let o = e.run("bob", "bob-proj", &["send", "--to", "big"]);
+    c.check("a large save is queued in equal pieces", o.contains("equal pieces"), &o);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(40) && e.read("cover.log").matches("sent a queued action").count() < 2 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(1500));
     e.kill(cov);
     let log = e.read("cover.log");
-    c.check("cover loop sent the queued action", log.contains("sent a queued action"), &log);
+    c.check("cover loop sent the queued actions", log.matches("sent a queued action").count() >= 2, &log);
+    c.check("the large save went out piece by piece", log.contains("sent piece 1 of"), &log);
     let o = e.run("bob", "bob-proj", &["comment", &p2, "after cover stopped"]);
     c.check("once cover stops, commands send directly again", o.contains("sealed in block"), &o);
     let o = e.run("carol", "carol-proj", &["review"]);
     c.check("queued comment arrived", o.contains("covered comment"), &o);
+    e.run("carol", "carol-proj", &["update"]);
+    let o = e.run("carol", "carol-proj", &["show", "server/big", "big.txt"]);
+    c.check("teammates rebuild the large save from its pieces", o.trim_end() == big.trim_end(), &o[..o.len().min(300)]);
     let sizes = anon_sizes_per_block(&e.path("srv/blocks"));
-    let recent: Vec<usize> = sizes.iter().rev().take(8).flat_map(|(_, v)| v.clone()).collect();
+    let recent: Vec<usize> = sizes.iter().rev().take(12).flat_map(|(_, v)| v.clone()).collect();
     let mut uniq = recent.clone();
     uniq.sort();
     uniq.dedup();
-    c.check("cover messages and comments have identical size", recent.len() >= 4 && uniq.len() == 1, &format!("{sizes:?}"));
+    c.check("cover messages, pieces and comments have identical size", recent.len() >= 8 && uniq.len() == 1, &format!("{sizes:?}"));
 
     c.section("local model helper (mock Ollama on loopback)");
     e.extra.push(("EHIKO_OLLAMA".into(), mock_ollama()));

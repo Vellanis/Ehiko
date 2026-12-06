@@ -163,5 +163,5 @@ Ehiko does not keep a live two-way connection with GitHub, because GitHub can re
 - `ehiko recovery-code` shows your recovery code again. `ehiko recovery-code --file F` writes a printable copy.
 - `ehiko journal` shows a signed record of the actions taken on this computer, and `ehiko journal --verify` checks that nobody has edited or removed entries.
 - `ehiko heads` and `ehiko witness` check whether the host shows members the same history.
-- `ehiko cover` sends a steady stream of messages that look like real ones, which hides when you are actually active.
+- `ehiko cover` sends one encrypted message every 5 minutes. Your shared changes, approvals and comments take the place of these messages, and large saves go out in equal pieces, so the host does not see when you work or how big a save is. The VS Code extension does this for you while VS Code is open. `--every 10m` changes the pace, and the whole team should use the same one.
 - `ehiko sbom` writes a software bill of materials.

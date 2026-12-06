@@ -16,7 +16,7 @@ This describes what ehiko protects, from whom, and where the limits are. It is r
 
 | Actor | What they can do | What stops them |
 |---|---|---|
-| Curious or hostile host operator | Sees encrypted blocks, timing, sizes, network addresses | Content is encrypted to the team before upload; actions are signed with ring signatures and blind tokens, so the host can't tell which member did what. A relay or cover traffic hides addresses and timing. |
+| Curious or hostile host operator | Sees encrypted blocks, timing, sizes, network addresses | Content is encrypted to the team before upload; actions are signed with ring signatures and blind tokens, so the host can't tell which member did what. Cover traffic sends equal-size messages on a fixed clock and splits large saves into equal pieces, which hides when members act and how big their saves are. A relay hides network addresses. |
 | Host that lies or rewrites history | Could show different members different histories, drop entries, or fork | Members replay and verify the blocks; blocks are hash-chained; `ehiko heads` / `ehiko witness` compare views; with validators, blocks need over two thirds of votes. The team can vote the host out. |
 | Relay operator | Sees which host key gets connections, connection timing and sizes, and lookups of invite codes | Traffic passing through is sealed to the host's key; invite-code blobs are encrypted with a key derived from the code (Argon2id); lookups use a derived identifier, not the code. The relay keeps no logs. |
 | Network attacker (same Wi-Fi, ISP) | Can watch, block, or try to impersonate a host or relay | Requests are sealed to the pinned host key; responses are authenticated; host keys are pinned on first contact and a change is refused loudly. LAN code replies are authenticated by the code itself. |
@@ -38,7 +38,7 @@ This describes what ehiko protects, from whom, and where the limits are. It is r
 ## Known limits
 
 - **No independent audit yet.** The crypto follows published specs and passes official test vectors, but that is not an audit.
-- **Traffic analysis.** A host sees when blocks arrive and how big they are. Cover traffic (`ehiko cover`) and a relay reduce this but don't eliminate it.
+- **Traffic analysis.** Cover traffic hides when members act within the time it runs, but the host still sees when each member's cover traffic starts and stops, when signed entries such as joins and votes arrive, and the total size of the history. Without a relay, it also sees network addresses.
 - **Small teams.** Anonymity is only as large as the group: in a team of two, the other person knows it was you.
 - **Writing style.** Comment text can identify its author. `ehiko comment --paraphrase` can rewrite it with a local model.
 - **Invite codes on a hostile LAN.** A passive observer who records a code lookup and reply could brute-force the code offline (slowly, because of Argon2id) after the fact. By then the joiner has already pinned the right host key, and joining still needs an admin's approval.

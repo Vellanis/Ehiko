@@ -110,7 +110,8 @@ These commands use a local model through Ollama.
 
 - `ehiko login NAME`, `ehiko logout` and `ehiko recover NAME` manage your identity on this computer.
 - `ehiko audit request ID --reason "TEXT"` and `ehiko audit approve ID` start and approve a logged request to reveal who made one entry.
-- `ehiko cover` sends cover traffic, which hides when you are active.
+- `ehiko cover [--every 5m]` sends one encrypted cover message on a fixed clock. Shared changes, approvals and comments wait for the next message, and large saves go out in equal pieces. This hides when you work and how big your saves are. The VS Code extension starts it for you.
+- Add `--now` to a command to send it right away while cover traffic runs. The host then sees when you sent it and roughly how big it is.
 - `ehiko heads` and `ehiko witness LINE` check whether the host shows members the same history.
 - `ehiko watch [--every SECONDS]` keeps the project in sync until you stop it.
 - `ehiko bench` measures how fast Ehiko runs on your computer.

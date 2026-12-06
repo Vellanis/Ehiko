@@ -378,6 +378,31 @@ pub struct AnonRec {
     pub audit: (Point, Point),
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct PartChain {
+    pub total: u32,
+    pub have: u32,
+    pub data: Vec<u8>,
+    pub last: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Orphan {
+    pub height: u64,
+    pub eid: Hash,
+    pub epoch: u64,
+    pub index: u32,
+    pub total: u32,
+    pub next: Hash,
+    pub data: Vec<u8>,
+}
+
+pub const MAX_PARTS: u32 = 16384;
+const MAX_OPEN_PARTS: usize = 256;
+const MAX_ORPHANS: usize = 256;
+const PART_TTL: u64 = 1000;
+const ORPHAN_TTL: u64 = 3;
+
 #[derive(Default)]
 pub struct View {
     pub org: OrgState,
@@ -405,6 +430,73 @@ pub struct View {
     pub events: Vec<(u64, String)>,
     pub invalid: Vec<(u64, String)>,
     pub token_key: [u8; 32],
+    pub parts: BTreeMap<Hash, PartChain>,
+    pub orphans: BTreeMap<Hash, Orphan>,
+}
+
+fn add_part(v: &mut View, o: Orphan, done: &mut Vec<(Hash, u64, Vec<u8>)>) {
+    if o.total == 0 || o.index >= o.total || o.total > MAX_PARTS {
+        return;
+    }
+    let end = o.next == [0u8; 32];
+    if o.index == 0 {
+        if o.total == 1 {
+            if end {
+                done.push((o.eid, o.epoch, o.data));
+            }
+            return;
+        }
+        if end || v.parts.contains_key(&o.next) {
+            return;
+        }
+        if v.parts.len() >= MAX_OPEN_PARTS {
+            if let Some(k) = v.parts.iter().min_by_key(|(_, c)| c.last).map(|(k, _)| *k) {
+                v.parts.remove(&k);
+            }
+        }
+        v.parts.insert(o.next, PartChain { total: o.total, have: 1, data: o.data, last: o.height });
+        return;
+    }
+    let me = crate::actions::part_hash(o.index, o.total, &o.next, &o.data);
+    let Some(mut c) = v.parts.remove(&me) else {
+        if v.orphans.len() < MAX_ORPHANS {
+            v.orphans.insert(me, o);
+        }
+        return;
+    };
+    if c.total != o.total || c.have != o.index {
+        return;
+    }
+    c.data.extend_from_slice(&o.data);
+    c.have += 1;
+    c.last = o.height;
+    if c.have == c.total {
+        if end {
+            done.push((o.eid, o.epoch, c.data));
+        }
+    } else if !end && !v.parts.contains_key(&o.next) {
+        v.parts.insert(o.next, c);
+    }
+}
+
+fn link_orphans(v: &mut View, h: u64, done: &mut Vec<(Hash, u64, Vec<u8>)>) {
+    while let Some(k) = v.orphans.keys().find(|k| v.parts.contains_key(*k)).copied() {
+        if let Some(o) = v.orphans.remove(&k) {
+            add_part(v, o, done);
+        }
+    }
+    v.parts.retain(|_, c| h.saturating_sub(c.last) <= PART_TTL);
+    v.orphans.retain(|_, o| h.saturating_sub(o.height) <= ORPHAN_TTL);
+}
+
+fn take_action(r: &mut Repo, v: &mut View, pre: &OrgState, h: u64, eid: Hash, epoch: u64, action: &Action) {
+    if let Err(err) = action.verify(pre, epoch) {
+        v.invalid.push((h, format!("action {} rejected: {err}", &hex(&eid)[..8])));
+        return;
+    }
+    if let Err(err) = apply_action(r, v, h, eid, action) {
+        v.invalid.push((h, format!("action {} rejected: {err}", &hex(&eid)[..8])));
+    }
 }
 
 fn is_ancestor(r: &Repo, a: &Id, b: &Id) -> bool {
@@ -629,6 +721,7 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
         if new_keys {
             merge_chain_keys(r, &chain_keys, chunker);
         }
+        let mut done = Vec::new();
         for (eid, e) in decoded {
             let anon = match &e {
                 Entry::Anon(a) => Some((a.epoch, a.payload.clone())),
@@ -642,20 +735,24 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
                         Ok(x) => x,
                         Err(_) => continue,
                     };
-                    if let Err(err) = action.verify(&pre, a_epoch) {
-                        v.invalid.push((h, format!("action {} rejected: {err}", &hex(&eid)[..8])));
+                    if let Body::Part { index, total, next, data } = action.body {
+                        add_part(&mut v, Orphan { height: h, eid, epoch: a_epoch, index, total, next, data }, &mut done);
                         continue;
                     }
-                    if let Err(err) = apply_action(r, &mut v, h, eid, &action) {
-                        v.invalid.push((h, format!("action {} rejected: {err}", &hex(&eid)[..8])));
-                        continue;
-                    }
+                    take_action(r, &mut v, &pre, h, eid, a_epoch, &action);
                 }
                 Entry::Genesis { account, .. } => v.events.push((h, format!("{account} founded the organisation"))),
                 Entry::Register { account, .. } => v.events.push((h, format!("{account} registered and is waiting to be added"))),
                 Entry::Gov(g) => v.events.push((h, format!("vote: {}", g.op.describe()))),
                 Entry::Signed(s) => apply_signed(r, &mut v, &pre, h, eid, &s),
                 Entry::Delegate(dl) => v.events.push((h, format!("a vote was delegated to {}", dl.to))),
+            }
+        }
+        link_orphans(&mut v, h, &mut done);
+        for (eid, epoch, raw) in done {
+            match Action::decode(&raw) {
+                Ok(a) if !matches!(a.body, Body::Null | Body::Part { .. }) => take_action(r, &mut v, &pre, h, eid, epoch, &a),
+                _ => v.invalid.push((h, format!("pieces ending in {} don't form an action", &hex(&eid)[..8]))),
             }
         }
         let before_epoch = v.org.epoch;
@@ -703,7 +800,7 @@ fn new_versions(r: &Repo, start: &Id, known: &HashSet<Id>) -> Result<Vec<Id>> {
 fn apply_action(r: &mut Repo, v: &mut View, h: u64, eid: Hash, a: &Action) -> Result<()> {
     let proof = a.proof.as_ref();
     let kind = match &a.body {
-        Body::Null => return Ok(()),
+        Body::Null | Body::Part { .. } => return Ok(()),
         Body::Send { .. } => "send",
         Body::Approve { .. } => "approve",
         Body::Comment { .. } => "comment",
@@ -782,7 +879,7 @@ fn apply_action(r: &mut Repo, v: &mut View, h: u64, eid: Hash, a: &Action) -> Re
                 bail!("duplicate like");
             }
         }
-        Body::Null => {}
+        Body::Null | Body::Part { .. } => {}
     }
     Ok(())
 }
@@ -908,8 +1005,67 @@ pub fn handed_over() -> bool {
 
 static LAST_HANDED_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static DIRECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COVER_NOTE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_direct(on: bool) {
+    DIRECT.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn queue_for_cover(r: &Repo) -> bool {
+    !DIRECT.load(std::sync::atomic::Ordering::SeqCst) && cover_active(r)
+}
+
 pub fn queued_note(default: &str) -> String {
-    if LAST_HANDED_OVER.swap(false, std::sync::atomic::Ordering::SeqCst) { HANDED_OVER_MSG.to_string() } else { default.to_string() }
+    if LAST_HANDED_OVER.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        return HANDED_OVER_MSG.to_string();
+    }
+    COVER_NOTE.lock().unwrap().take().unwrap_or_else(|| default.to_string())
+}
+
+pub const DEFAULT_COVER_SECS: u64 = 300;
+
+pub fn parse_every(s: &str) -> Result<u64> {
+    let s = s.trim();
+    let (num, mul) = match s.chars().last() {
+        Some('s') => (&s[..s.len() - 1], 1),
+        Some('m') => (&s[..s.len() - 1], 60),
+        Some('h') => (&s[..s.len() - 1], 3600),
+        _ => (s, 60),
+    };
+    let n: f64 = num.trim().parse().map_err(|_| err!("--every takes a time such as 5m, 90s or 1h"))?;
+    let secs = (n * mul as f64).round() as u64;
+    if secs == 0 {
+        bail!("--every must be at least 1s");
+    }
+    Ok(secs)
+}
+
+fn describe_secs(secs: u64) -> String {
+    let unit = |n: u64, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+    if secs % 3600 == 0 {
+        unit(secs / 3600, "hour")
+    } else if secs % 60 == 0 {
+        unit(secs / 60, "minute")
+    } else {
+        unit(secs, "second")
+    }
+}
+
+fn cover_every(r: &Repo) -> u64 {
+    fs::read_to_string(r.dot.join("cover.every")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(DEFAULT_COVER_SECS)
+}
+
+fn cover_note(r: &Repo, pieces: usize) -> String {
+    let every = cover_every(r);
+    if pieces <= 1 {
+        return format!("queued; it goes out with the next cover message (one every {})", describe_secs(every));
+    }
+    let mut note = format!("queued; it goes out in {pieces} equal pieces, one with each cover message, so it takes about {}", describe_secs(every * pieces as u64));
+    if pieces > 12 {
+        note.push_str(". To send it right away, run the command again with --now. The host then sees when you sent it and roughly how big it is");
+    }
+    note
 }
 
 fn wait_height(ep: &Endpoint, h: u64) -> Result<()> {
@@ -1076,10 +1232,13 @@ fn submit_anon(r: &Repo, rem: &Remote, v: &View, action: &Action) -> Result<(u64
 }
 
 pub fn submit_action(r: &mut Repo, rem: &Remote, v: &View, action: Action) -> Result<Submitted> {
-    if cover_active(r) {
+    if queue_for_cover(r) {
         fs::create_dir_all(outbox(r))?;
         let name = format!("{:020}", crate::crypto::rng::below(u64::MAX));
         r.write_secret(&format!("outbox/{name}"), &action.encode())?;
+        let members = v.org.ring(&[EVERYONE.into()]).len();
+        let pieces = if crate::actions::needs_parts(&action, members) { action.encode().len().div_ceil(crate::actions::part_capacity(members).max(1)) } else { 1 };
+        *COVER_NOTE.lock().unwrap() = Some(cover_note(r, pieces));
         return Ok(Submitted::Queued);
     }
     let (h, e) = submit_anon(r, rem, v, &action)?;
@@ -1088,6 +1247,13 @@ pub fn submit_action(r: &mut Repo, rem: &Remote, v: &View, action: Action) -> Re
     }
     confirm_included(&rem.endpoint(), h, &e)?;
     Ok(Submitted::Included(h))
+}
+
+fn action_view(r: &mut Repo) -> Result<View> {
+    if queue_for_cover(r) {
+        return replay(r);
+    }
+    Ok(update(r)?.0)
 }
 
 pub fn submit_signed(rem: &Remote, key: &crate::crypto::ed25519::SigningKey, body: SignedBody) -> Result<u64> {
@@ -1412,7 +1578,7 @@ pub fn my_audit_share(r: &Repo, round: u64) -> Result<(u32, Scalar)> {
 }
 
 pub fn send(r: &mut Repo, to: Option<&str>) -> Result<(Submitted, String, Id)> {
-    let (v, _) = update(r)?;
+    let v = action_view(r)?;
     let rem = require_remote(r)?;
     let head = r.state.head.ok_or_else(|| err!("record something first"))?;
     let branch = to.map(|s| s.to_string()).unwrap_or_else(|| r.state.current.clone());
@@ -1456,7 +1622,7 @@ pub fn send(r: &mut Repo, to: Option<&str>) -> Result<(Submitted, String, Id)> {
 }
 
 pub fn approve(r: &mut Repo, reference: &str, group: Option<&str>) -> Result<Vec<(String, Submitted)>> {
-    let (v, _) = update(r)?;
+    let v = action_view(r)?;
     let rem = require_remote(r)?;
     let target = r.resolve(reference)?;
     let p = v.proposal(&target).ok_or_else(|| err!("{} isn't an open proposal for main (see `ehiko review`)", vshort(&target)))?.clone();
@@ -1492,7 +1658,7 @@ pub fn approve(r: &mut Repo, reference: &str, group: Option<&str>) -> Result<Vec
 }
 
 pub fn comment(r: &mut Repo, target: &str, text: &str) -> Result<(Submitted, Id)> {
-    let (v, _) = update(r)?;
+    let v = action_view(r)?;
     let rem = require_remote(r)?;
     let thread = resolve_thread(r, &v, target)?;
     let action = Action::create(Body::Comment { thread, text: text.into() }, &v.org, &r.id.secret())?;
@@ -1500,7 +1666,7 @@ pub fn comment(r: &mut Repo, target: &str, text: &str) -> Result<(Submitted, Id)
 }
 
 pub fn like(r: &mut Repo, target: &str) -> Result<Submitted> {
-    let (v, _) = update(r)?;
+    let v = action_view(r)?;
     let rem = require_remote(r)?;
     let t = resolve_target(r, &v, target)?;
     let action = Action::create(Body::Like { target: t }, &v.org, &r.id.secret())?;
@@ -1526,42 +1692,100 @@ fn resolve_target(r: &Repo, v: &View, target: &str) -> Result<Id> {
     r.resolve(target)
 }
 
-pub fn cover_loop(r: &mut Repo) -> Result<()> {
+struct Active {
+    file: PathBuf,
+    action: Action,
+    epoch: u64,
+    pieces: Vec<Action>,
+    next: usize,
+}
+
+fn prepare(r: &Repo, v: &View, file: PathBuf, mut action: Action) -> Result<Active> {
+    if action.proof.is_some() && action.verify(&v.org, v.org.epoch).is_err() {
+        action = Action::create(action.body.clone(), &v.org, &r.id.secret())?;
+    }
+    let members = v.org.ring(&[EVERYONE.into()]).len();
+    let pieces = if crate::actions::needs_parts(&action, members) { crate::actions::split(&action, members) } else { vec![action.clone()] };
+    Ok(Active { file, action, epoch: v.org.epoch, pieces, next: 0 })
+}
+
+fn next_round(every_ms: u128) -> Duration {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let at = (now / every_ms + 1) * every_ms;
+    Duration::from_millis((at - now) as u64)
+}
+
+pub fn cover_loop(r: &mut Repo, every: u64) -> Result<()> {
     let rem = require_remote(r)?;
     let lock = open_lock(r)?;
     if let Err(fs::TryLockError::WouldBlock) = lock.try_lock() {
         bail!("cover traffic is already running for this project");
     }
-    println!("sending one message per block — real actions queued by other commands replace a null one (Ctrl-C to stop)");
-    let ep = rem.endpoint();
-    let mut last = 0;
+    fs::write(r.dot.join("cover.every"), every.to_string())?;
+    println!("sending one cover message every {} — queued actions take the place of empty ones (Ctrl-C to stop)", describe_secs(every));
+    let mut active: Option<Active> = None;
+    let mut round = 0u64;
     loop {
         let _held = &lock;
-        let Resp::Head { height, .. } = ep.call(&Req::Head, true)? else { continue };
-        if height > last {
-            last = height;
-            fetch(r, &rem)?;
-            let v = replay(r)?;
-            let mut queued: Vec<PathBuf> = fs::read_dir(outbox(r)).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
-            queued.sort();
-            let (action, from) = match queued.first() {
-                Some(p) => {
-                    let name = format!("outbox/{}", p.file_name().unwrap().to_string_lossy());
-                    (Action::decode(&r.read_secret(&name)?)?, Some(p.clone()))
-                }
-                None => (Action::null(), None),
-            };
-            match submit_anon(r, &rem, &v, &action) {
-                Ok(_) => {
-                    if let Some(p) = from {
-                        let _ = fs::remove_file(p);
-                        println!("block {height}: sent a queued action");
+        std::thread::sleep(next_round(every as u128 * 1000));
+        round += 1;
+        if let Err(e) = fetch(r, &rem) {
+            eprintln!("round {round}: {e}");
+            continue;
+        }
+        let v = match replay(r) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("round {round}: {e}");
+                continue;
+            }
+        };
+        if let Some(a) = active.take() {
+            if a.epoch != v.org.epoch && a.action.proof.is_some() {
+                match prepare(r, &v, a.file.clone(), a.action) {
+                    Ok(x) => active = Some(x),
+                    Err(e) => {
+                        eprintln!("round {round}: a queued action no longer fits the team and was dropped: {e}");
+                        let _ = fs::remove_file(&a.file);
                     }
                 }
-                Err(e) => eprintln!("block {height}: {e}"),
+            } else {
+                active = Some(a);
             }
         }
-        std::thread::sleep(Duration::from_millis(100));
+        if active.is_none() {
+            let mut queued: Vec<PathBuf> = fs::read_dir(outbox(r)).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+            queued.sort();
+            if let Some(p) = queued.first() {
+                let name = format!("outbox/{}", p.file_name().unwrap().to_string_lossy());
+                match r.read_secret(&name).and_then(|b| Action::decode(&b)).and_then(|a| prepare(r, &v, p.clone(), a)) {
+                    Ok(x) => active = Some(x),
+                    Err(e) => {
+                        eprintln!("round {round}: a queued action could not be sent and was dropped: {e}");
+                        let _ = fs::remove_file(p);
+                    }
+                }
+            }
+        }
+        let msg = match &active {
+            Some(a) => a.pieces[a.next].clone(),
+            None => Action::null(),
+        };
+        match submit_anon(r, &rem, &v, &msg) {
+            Ok(_) => {
+                if let Some(a) = active.as_mut() {
+                    a.next += 1;
+                    if a.next == a.pieces.len() {
+                        let _ = fs::remove_file(&a.file);
+                        println!("round {round}: sent a queued action");
+                        active = None;
+                    } else {
+                        println!("round {round}: sent piece {} of {}", a.next, a.pieces.len());
+                    }
+                }
+            }
+            Err(e) => eprintln!("round {round}: {e}"),
+        }
     }
 }
 
@@ -1676,5 +1900,72 @@ pub fn object_kind(r: &Repo, id: &Id) -> &'static str {
         Ok(Object::File { .. }) => "file",
         Ok(Object::Chunk(_)) => "chunk",
         Err(_) => "?",
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+
+    fn feed(v: &mut View, h: u64, a: &Action, done: &mut Vec<(Hash, u64, Vec<u8>)>) {
+        if let Body::Part { index, total, next, data } = &a.body {
+            add_part(v, Orphan { height: h, eid: [index.to_le_bytes()[0]; 32], epoch: 1, index: *index, total: *total, next: *next, data: data.clone() }, done);
+        }
+    }
+
+    fn sample() -> (Action, Vec<Action>) {
+        let a = Action { body: Body::Comment { thread: [7; 32], text: "x".repeat(60_000) }, audit_round: 0, proof: None };
+        let pieces = crate::actions::split(&a, 3);
+        (a, pieces)
+    }
+
+    #[test]
+    fn pieces_have_one_size() {
+        let (_, pieces) = sample();
+        assert!(pieces.len() >= 3);
+        let keys = Keyring { chunker_secret: [1; 32], epochs: vec![crate::store::objects::KeyEpoch { epoch: 0, master: [2; 32] }] };
+        let sizes: BTreeSet<usize> = pieces.iter().chain([Action::null()].iter()).map(|p| seal_payload(&keys, p, 3).unwrap().len()).collect();
+        assert_eq!(sizes.len(), 1);
+    }
+
+    #[test]
+    fn reassembles_in_order_and_out_of_order() {
+        let (a, pieces) = sample();
+        let mut v = View::default();
+        let mut done = Vec::new();
+        for (i, p) in pieces.iter().enumerate() {
+            feed(&mut v, i as u64 + 1, p, &mut done);
+            link_orphans(&mut v, i as u64 + 1, &mut done);
+        }
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].2, a.encode());
+        let mut v = View::default();
+        let mut done = Vec::new();
+        let n = pieces.len();
+        feed(&mut v, 1, &pieces[n - 1], &mut done);
+        for p in &pieces[..n - 1] {
+            feed(&mut v, 1, p, &mut done);
+        }
+        link_orphans(&mut v, 1, &mut done);
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].2, a.encode());
+        assert!(v.parts.is_empty() && v.orphans.is_empty());
+    }
+
+    #[test]
+    fn ignores_forged_pieces() {
+        let (a, pieces) = sample();
+        let mut v = View::default();
+        let mut done = Vec::new();
+        feed(&mut v, 1, &pieces[0], &mut done);
+        let Body::Part { total, next, .. } = &pieces[1].body else { panic!() };
+        let forged = Action { body: Body::Part { index: 1, total: *total, next: *next, data: vec![0; 100] }, audit_round: 0, proof: None };
+        feed(&mut v, 2, &forged, &mut done);
+        for (i, p) in pieces.iter().enumerate().skip(1) {
+            feed(&mut v, i as u64 + 2, p, &mut done);
+        }
+        link_orphans(&mut v, 10, &mut done);
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].2, a.encode());
     }
 }
