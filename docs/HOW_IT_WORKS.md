@@ -4,11 +4,11 @@ This page explains how Ehiko protects your work. The first part explains the ide
 
 ## The ideas
 
-### Everything is encrypted
+### Your work is encrypted
 
 Ehiko encrypts your files on your own computer before they go anywhere. File names, folder names, branch names, save messages, comments and votes are encrypted too.
 
-Each project has a team key that only members hold. The host stores and passes on encrypted pieces that it cannot open. When a member is removed, Ehiko creates a new team key, so the removed member cannot read anything added after they left.
+Each project has a team key that only members hold. The host stores and passes on encrypted pieces without the key to open them. When a member is removed, Ehiko creates a new team key, so the removed member doesn't get the key for anything added after they left.
 
 Ehiko also splits files into pieces of varying size and pads each piece, so that the size of what is stored reveals as little as possible about what is inside.
 
@@ -16,15 +16,15 @@ Ehiko also splits files into pieces of varying size and pads each piece, so that
 
 When you approve, comment on or like a change, Ehiko attaches a mathematical proof that the action came from one of the team's members. The proof does not reveal which member.
 
-The proofs still enforce the rules. A member cannot approve the same change twice, cannot approve a change they wrote, and cannot like the same thing twice. Every member's computer checks these proofs itself.
+The proofs still enforce the rules. They are designed to stop a member from approving the same change twice, approving a change they wrote, or liking the same thing twice. Members' computers check these proofs themselves.
 
-Within one proposal, a member's comments share a pseudonym, so a conversation is easy to follow. Pseudonyms never carry over between proposals.
+Within one proposal, a member's comments share a pseudonym, so a conversation is easy to follow. Pseudonyms do not carry over between proposals.
 
 ### Anonymity can be lifted, but only openly
 
 Sometimes a team needs to know who did something, for example after a serious abuse. Each proof carries the author's identity in a form that only the team's auditors can open, and only when enough of them work together.
 
-A request to reveal an author must name the entry and give a reason. Every member can see that the request exists and who approved it. The host cannot see the reason, because it is encrypted with the team key.
+A request to reveal an author must name the entry and give a reason. Members can see that the request exists and who approved it. The reason is encrypted with the team key, so the host does not see it.
 
 ### The team makes the rules
 
@@ -34,15 +34,15 @@ Team changes, such as adding members, removing members, choosing auditors and mo
 
 ### The host puts things in order but decides nothing
 
-Every team has a host. The host collects changes and votes and puts them in order in a shared history made of numbered, signed blocks.
+A team has a host. The host collects changes and votes and puts them in order in a shared history made of numbered, signed blocks.
 
-The host does not decide what is allowed. Every member's computer checks every block, every proof and every rule on its own, and works out the main version for itself. A host that tries to cheat is caught, because its blocks fail those checks.
+The host does not decide what is allowed. Members' computers check the blocks, proofs and rules on their own, and work out the main version for themselves. A host that tries to cheat is caught, because its blocks fail those checks.
 
-If a host shows different members different histories, `ehiko witness` turns the two conflicting signed blocks into proof that the host lied. If the host drops a submission, the member's computer notices that its change never arrived.
+If a host shows different members different histories, `ehiko witness` turns the two conflicting signed blocks into proof that the host lied. If the host drops a submission, the member's computer notices that its change did not arrive.
 
 ### The team can replace the host
 
-Any member can offer to host, and the members who decide team changes can vote to move. If the old host is still running, it seals the votes and steps down. If it has disappeared, the new host collects the votes and continues the history from its own copy. Every member's computer accepts the new host only when the move carries enough valid votes.
+Any member can offer to host, and the members who decide team changes can vote to move. If the old host is still running, it seals the votes and steps down. If it has disappeared, the new host collects the votes and continues the history from its own copy. Members' computers accept the new host only when the move carries enough valid votes.
 
 ### Agreeing without a single host
 
@@ -50,16 +50,16 @@ A team can choose to have no single computer in charge of the order. With `ehiko
 
 A block counts when validators holding more than two thirds of all votes have signed it. If too few validators are online to agree, and validators holding more than a third of the votes ask for help, the host adds the block as a fallback.
 
-Members can give their vote to someone else with `ehiko delegate NAME`. Everyone can see how many votes each person holds, but not who gave them.
+Members can give their vote to someone else with `ehiko delegate NAME`. Members can see how many votes each person holds, but not who gave them.
 
 ### Teammates on different networks
 
-Every member's computer that runs Ehiko keeps the full history and talks to the computers of other members. The idea comes from how Bitcoin nodes work.
+Members' computers that run Ehiko keep the full history and talk to the computers of other members. The idea comes from how Bitcoin nodes work.
 
 - Computers tell each other about new blocks and pass along the addresses of other members' computers.
 - A computer behind a home router asks the router to open a port. Teammates then check from outside whether that worked.
-- If a computer still cannot be reached, it keeps a connection open to a teammate's computer that can be reached, and others reach it through that teammate.
-- A change sent while the host is offline first goes quietly to one teammate and then spreads to the others. This way, the first computer that sees the change cannot easily tell who made it. The change goes in as soon as the host is back.
+- If a computer still can't be reached, it keeps a connection open to a teammate's computer that can be reached, and others reach it through that teammate.
+- A change sent while the host is offline first goes quietly to one teammate and then spreads to the others. This makes it harder for the first computer that sees the change to tell who made it. The change goes in as soon as the host is back.
 
 Peers carry and keep the history, but they do not decide it. New blocks still come from the host, or from the validators when that mode is on.
 
@@ -75,11 +75,11 @@ Your recovery code is the key itself in a form you can write down. It is the onl
 
 - Files are split with FastCDC content-defined chunking. The chunk boundaries are keyed per project, so chunk sizes do not reveal content that is shared between projects.
 - Each chunk is padded with Padmé and sealed with XChaCha20-Poly1305.
-- Object ids are keyed BLAKE3 hashes. The id key never rotates, so unchanged content keeps its id after a key rotation, while the encryption key rotates in epochs.
+- Object ids are keyed BLAKE3 hashes. The id key does not rotate, so unchanged content keeps its id after a key rotation, while the encryption key rotates in epochs.
 
 ### Anonymous proofs
 
-Approvals, comments, likes and anonymous submissions use accountable linkable ring signatures over Edwards25519. Each proof carries tags whose contexts are never shared between features.
+Approvals, comments, likes and anonymous submissions use accountable linkable ring signatures over Edwards25519. Each proof carries tags whose contexts are separate for each feature.
 
 - A submission is tagged with `author/<change>`, so each change has one anonymous author and only that author can update it.
 - An approval is tagged with `vote/<version>/<group>`, which allows one approval per member per group. It is also checked against `author/<change>`, which rejects self-approval.
@@ -92,15 +92,15 @@ Proofs grow by 64 bytes per member, which is comfortable up to a few hundred mem
 
 ### Anonymous tokens
 
-The host does not check ring signatures. Instead, each member asks for a batch of blinded tokens once per window of 30 blocks and signs that request with their own key. The host signs the batch with the epoch's token key and proves with a batched DLEQ proof that it used the key published in the signed block header. Each anonymous message spends one token. The host can check a token quickly and refuse a second spend, but it cannot link a token to the request it came from.
+The host does not check ring signatures. Instead, each member asks for a batch of blinded tokens once per window of 30 blocks and signs that request with their own key. The host signs the batch with the epoch's token key and proves with a batched DLEQ proof that it used the key published in the signed block header. Each anonymous message spends one token. The host can check a token quickly and refuse a second spend, but the blinding is designed to stop it from linking a token to the request it came from.
 
 ### Accounts
 
-The identity key sits in an envelope that is opened with an OPRF (2HashDH) and Argon2id. The host never sees the password or anything that could replace it, and guessing a password needs the host, which limits attempts.
+The identity key sits in an envelope that is opened with an OPRF (2HashDH) and Argon2id. The login protocol is designed so the host does not see the password or anything that could replace it, and guessing a password needs the host, which limits attempts.
 
 ### Blocks
 
-Blocks have heights instead of timestamps. They are hash-linked and signed. Each block is one anonymity round, in which submissions are shuffled. With `ehiko cover`, every member sends one message per block, and real and empty messages have the same size.
+Blocks have heights instead of timestamps. They are hash-linked and signed. Each block is one anonymity round, in which submissions are shuffled. With `ehiko cover`, each member sends one message per block, and real and empty messages have the same size.
 
 After verifying the history, a computer saves an encrypted checkpoint, so the next check only has to process new blocks.
 
@@ -110,7 +110,7 @@ Validator mode follows a Tendermint-style protocol with propose, prevote and pre
 
 ### Peer network
 
-Peer messages exchange addresses and heights, announce new blocks, check reachability from outside, and spread offline submissions with Dandelion++ (stem then fluff). Port mapping uses UPnP. Every host also runs a small relay hub, so that members who cannot be reached directly can keep a tunnel open through a reachable teammate.
+Peer messages exchange addresses and heights, announce new blocks, check reachability from outside, and spread offline submissions with Dandelion++ (stem then fluff). Port mapping uses UPnP. Each host also runs a small relay hub, so that members who can't be reached directly can keep a tunnel open through a reachable teammate.
 
 ### Cryptography in this repository
 

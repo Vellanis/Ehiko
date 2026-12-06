@@ -1,6 +1,6 @@
 # Incident response
 
-Short playbooks for the incidents most likely to matter. In every case: write down what happened and when, act, then review what to change.
+Short playbooks for the incidents most likely to matter. In each case: write down what happened and when, act, then review what to change.
 
 ## A member's laptop is lost or their key may be leaked
 
@@ -16,7 +16,7 @@ The host can't read content or tell who did what, but it can refuse service or s
 
 1. Members compare views: `ehiko heads` on one computer, `ehiko witness LINE` on another.
 2. Start a host on a trusted computer (`ehiko host --background` in a project) and vote to move hosting there (`ehiko vote-host HOST:PORT/KEY`).
-3. Once moved, everyone's `ehiko sync` follows the new host automatically.
+3. Once moved, members' `ehiko sync` follows the new host automatically.
 
 ## A relay is compromised
 
@@ -36,5 +36,5 @@ Follow `SECURITY.md`: confirm within 2 working days, assess within 7, fix critic
 ## Someone posts abuse anonymously
 
 1. Get the entry id: `ehiko review --ids`.
-2. An auditor files a request with a written reason: `ehiko audit request ID --reason "..."`. Every member sees it.
-3. Other auditors decide independently whether to approve (`ehiko audit approve REQUEST`). Only when the threshold is reached is the author revealed — to everyone.
+2. An auditor files a request with a written reason: `ehiko audit request ID --reason "..."`. Members can see it.
+3. Other auditors decide independently whether to approve (`ehiko audit approve REQUEST`). Only when the threshold is reached is the author revealed, and then to all members.

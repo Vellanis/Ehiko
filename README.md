@@ -1,19 +1,16 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-    <img src="docs/assets/banner-light.png" alt="ehiko: private, anonymous version control" width="100%">
+    <img src="docs/assets/banner-light.png" alt="Ehiko: private, anonymous version control" width="100%">
   </picture>
 </p>
 
 <p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko"><img src="https://img.shields.io/visual-studio-marketplace/v/Vellanis.ehiko?label=VS%20Code&color=4b47c4&style=flat-square" alt="VS Code extension"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4b47c4?style=flat-square" alt="License: AGPL-3.0"></a>
-  <a href="docs/LIMITATIONS.md"><img src="https://img.shields.io/badge/status-early%20prototype-b06f12?style=flat-square" alt="Status: Experimental"></a>
 </p>
 
-<br>
-
-Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts everything, and lets teammates review changes without names.
-
+Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes without names. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko).
 
 ## What it's for
 
@@ -22,7 +19,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
     <td width="33%" valign="top">
       <img src="docs/assets/icons/encrypted.svg" width="32" alt=""><br>
       <b>Private history</b><br>
-      Keep versions of your files on a host that can't read them.
+      Keep versions of your files on a host that only sees encrypted data.
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/icons/anonymous.svg" width="32" alt=""><br>
@@ -37,24 +34,28 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
   </tr>
 </table>
 
+## How it looks
+
+<p align="center">
+  <img src="docs/assets/screenshot-vscode.png" alt="The Ehiko panel in VS Code" width="634">
+</p>
+
+This is the Ehiko extension for VS Code. You type what you changed and press **Save**, review your teammates' changes, and switch between side ideas from one panel. The assistant uses an AI model that runs on your own computer, so your code stays with you.
+
 ## How it works
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.png">
-    <img src="docs/assets/how-it-works-light.png" alt="You save a change, the host keeps it scrambled, the team approves it" width="100%">
+    <img src="docs/assets/how-it-works-light.png" alt="You save a change, the host keeps it encrypted, and the team approves it" width="100%">
   </picture>
 </p>
 
-Your change is encrypted on your computer. The host stores it but can't read it. Teammates approve it without names, and every computer checks the team's rules. [More details](docs/HOW_IT_WORKS.md).
-
-<p align="center">
-  <img src="docs/assets/screenshot-vscode.png" alt="Ehiko in VS Code" width="100%">
-</p>
+Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it without names, and members' computers check the team's rules. The [how it works](docs/HOW_IT_WORKS.md) page explains the details.
 
 ## Get started
 
-Ehiko has no downloads yet. Build it with Rust 1.89 or newer:
+Ehiko has no downloads yet, so you build the program from its source code. You need Rust 1.89 or newer.
 
 ```sh
 git clone https://github.com/Vellanis/Ehiko
@@ -62,7 +63,9 @@ cd Ehiko
 cargo install --path .
 ```
 
-Then start a project and invite your team:
+If you use VS Code, install the [Ehiko extension](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko) from the Visual Studio Marketplace, or search for **Ehiko** in the Extensions panel. Then open a folder, click the **E** icon and choose **Start a project here**.
+
+If you prefer the terminal, these commands start a project and invite your team.
 
 ```sh
 ehiko start myproject      # start a project
@@ -71,19 +74,10 @@ ehiko invite               # get a code for teammates
 ehiko join CODE            # a teammate joins with the code
 ```
 
-Ehiko has been used on Windows. Its automated tests also pass on Linux. The VS Code extension is in [`vscode/`](vscode/README.md).
+The [getting started guide](docs/GETTING_STARTED.md) explains each step.
 
 ## Learn more
 
-- [Getting started](docs/GETTING_STARTED.md)
-- [Commands](docs/COMMANDS.md)
-- [How it works](docs/HOW_IT_WORKS.md)
-- [Limitations](docs/LIMITATIONS.md)
-- [Contributing](CONTRIBUTING.md)
+The [guide](docs/USING_EHIKO.md) covers everyday work, reviews, hosting and the assistant. The [commands page](docs/COMMANDS.md) lists what Ehiko can do. If you find a bug or have an idea, please open an [issue](https://github.com/Vellanis/Ehiko/issues), and read [CONTRIBUTING.md](CONTRIBUTING.md) if you would like to help. Ehiko is free software under the [GNU Affero General Public License, version 3](LICENSE).
 
-## License
-
-[AGPL-3.0](LICENSE)
-
-> [!WARNING]
-> Ehiko is an early prototype and has not been audited. Don't use it for real secrets yet. See [Limitations](docs/LIMITATIONS.md).
+> **Ehiko is experimental and has not been audited.** The [limitations](docs/LIMITATIONS.md) page explains where its protection currently ends.

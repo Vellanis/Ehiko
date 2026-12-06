@@ -56,12 +56,12 @@ If the folder already contains a Git repository, Ehiko brings in its history aut
 
 ### Choosing a preset
 
-A preset sets sensible rules for the kind of project you are starting. You can change every rule later.
+A preset sets sensible rules for the kind of project you are starting. You can change the rules later.
 
 - `just-me` is for a project only you work on.
 - `small-team` lets any teammate approve a change.
 - `company` needs two approvals for a change, and admins decide team changes.
-- `open-source` lets everyone vote on team changes.
+- `open-source` lets all members vote on team changes.
 
 The rules are written to a file called `ehiko.policy` in your project, and you can edit it.
 
@@ -73,7 +73,7 @@ Edit some files in any program you like, then run:
 ehiko save "Wrote the first notes"
 ```
 
-Ehiko has no staging area. The files in your folder are always the pending change, so a save includes everything you changed.
+Ehiko has no staging area. The files in your folder are the pending change, so a save includes all the files you changed.
 
 These commands help you look around:
 
@@ -125,10 +125,10 @@ Members can also use the "Let them in" button in the browser page or the VS Code
 
 Run `ehiko` with no arguments inside a project to see where you are and what you might want to do next.
 
-Run `ehiko ask` with a question in plain words to get a suggested command. Ehiko only suggests the command and never runs it.
+Run `ehiko ask` with a question in plain words to get a suggested command. Ehiko only suggests the command and does not run it.
 
 ```sh
 ehiko ask "how do I get back yesterday's version?"
 ```
 
-Run `ehiko help` to see every command. The [commands page](COMMANDS.md) explains each one.
+Run `ehiko help` to see the list of commands. The [commands page](COMMANDS.md) explains each one.

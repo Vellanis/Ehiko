@@ -31,13 +31,13 @@ If you are on a team, `ehiko save` also sends your work to the team for review. 
 
 ### Going back to an earlier version
 
-`ehiko restore VERSION` puts every file back to how it was in that version. `ehiko restore VERSION notes.txt` does it for one file only. The restored files appear as normal changes, so you can look at them, save them, or undo the restore.
+`ehiko restore VERSION` puts your files back to how they were in that version. `ehiko restore VERSION notes.txt` does it for one file only. The restored files appear as normal changes, so you can look at them, save them, or undo the restore.
 
-`ehiko reverse VERSION` undoes one old change while keeping everything that came after it.
+`ehiko reverse VERSION` undoes one old change while keeping the changes that came after it.
 
 ### Leaving files out
 
-Some files should never be saved, such as build output or log files. Add a pattern for them with `ehiko ignore`.
+Some files are not worth saving, such as build output or log files. Add a pattern for them with `ehiko ignore`.
 
 ```sh
 ehiko ignore node_modules/ "*.log"
@@ -45,7 +45,7 @@ ehiko ignore node_modules/ "*.log"
 
 The patterns are kept in a file called `.ehikoignore`, which follows the same rules as `.gitignore`. Ehiko also respects an existing `.gitignore`. Run `ehiko ignore --list` to see the patterns and `ehiko ignore --remove PATTERN` to remove one.
 
-Ehiko always leaves out the temporary files that editors create, such as `~$report.docx` from Word, `.swp` files from Vim and `Thumbs.db` from Windows.
+Ehiko leaves out the temporary files that editors create, such as `~$report.docx` from Word, `.swp` files from Vim and `Thumbs.db` from Windows.
 
 ## Side ideas
 
@@ -88,7 +88,7 @@ ehiko comment 1 "Could we add a test?"
 ehiko like 1
 ```
 
-Approvals, comments and likes never carry your name. Everyone can check that they come from real members, and that nobody approved their own change or approved twice. Within one proposal, your comments keep the same pseudonym, so the conversation stays easy to follow without revealing who you are.
+Approvals, comments and likes don't carry your name. Members can check that they come from real members, and that nobody approved their own change or approved twice. Within one proposal, your comments keep the same pseudonym, so the conversation stays easy to follow without revealing who you are.
 
 A proposal joins the main version when it has as many approvals as the team's rules require.
 
@@ -101,19 +101,19 @@ Team changes, such as adding a member, removing a member or changing a rule, go 
 - `ehiko votes` lists team changes that are waiting for votes, and `ehiko vote N` votes for one.
 - `ehiko settings` shows the team's rules, and `ehiko settings NAME VALUE` proposes a change.
 
-For example, `ehiko settings votes-needed 3` proposes that team changes need three votes, and `ehiko settings who-decides everyone` proposes that every member may vote on team changes.
+For example, `ehiko settings votes-needed 3` proposes that team changes need three votes, and `ehiko settings who-decides everyone` proposes that all members may vote on team changes.
 
 `ehiko access` gives an access review that shows who can do what and points out anything unusual. `ehiko access --export review.csv` writes it to a spreadsheet file.
 
 ## Hosting
 
-Every team has a host that puts changes in order. The host can be any member's computer, which is what `ehiko invite` sets up, or a dedicated server started with `ehiko host --data DIR`.
+A team has a host that puts changes in order. The host can be any member's computer, which is what `ehiko invite` sets up, or a dedicated server started with `ehiko host --data DIR`.
 
-The host cannot read anything it stores, and it does not decide what is allowed. Every member's computer checks every rule and every signature itself.
+The host stores data in encrypted form, and it does not decide what is allowed. Members' computers check the rules and signatures themselves.
 
-If the host disappears or the team wants to move, another member runs `ehiko host` and the members who decide team changes run `ehiko vote-host` with the new host's invite. Once enough votes arrive, everyone follows the new host. The old host's permission is not needed.
+If the host disappears or the team wants to move, another member runs `ehiko host` and the members who decide team changes run `ehiko vote-host` with the new host's invite. Once enough votes arrive, members follow the new host. The old host's permission is not needed.
 
-A team can also let several members agree on every change together, so that no single computer puts changes in order. This is described in [How Ehiko works](HOW_IT_WORKS.md#agreeing-without-a-single-host).
+A team can also let several members agree on each change together, so that no single computer puts changes in order. This is described in [How Ehiko works](HOW_IT_WORKS.md#agreeing-without-a-single-host).
 
 ## Teammates on other networks
 
@@ -123,21 +123,21 @@ A computer behind a home router asks the router to open a port. If that does not
 
 Run `ehiko peers` to see which teammates' computers this one knows about and how others can reach it.
 
-At least one member's computer must be reachable from the internet for teammates on other networks to connect. If none is, a team can run a relay with `ehiko relay --listen 0.0.0.0:7071` on any reachable machine and point the host at it with `ehiko config relay ADDRESS`. A relay cannot read anything it carries.
+At least one member's computer must be reachable from the internet for teammates on other networks to connect. If none is, a team can run a relay with `ehiko relay --listen 0.0.0.0:7071` on any reachable machine and point the host at it with `ehiko config relay ADDRESS`. A relay only carries encrypted traffic.
 
 ## The browser page
 
-Run `ehiko ui` inside a project to open the everyday actions in your browser. The page only answers your own computer and needs a private link that Ehiko creates each time, so other people and other websites cannot use it.
+Run `ehiko ui` inside a project to open the everyday actions in your browser. The page only answers your own computer and needs a private link that Ehiko creates each time, which keeps other people and other websites out.
 
 ## The VS Code extension
 
-The extension in the `vscode/` folder brings Ehiko into VS Code. Changed files appear in the Source Control panel with side-by-side diffs. The Ehiko view adds Your work, Assistant, Reviews, Team and Ideas sections, a history graph and an org chart. You can start a project, join a team and invite teammates without opening a terminal.
+The [Ehiko extension](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko) brings Ehiko into VS Code. Install it from the Visual Studio Marketplace, or search for **Ehiko** in VS Code's Extensions panel. Its source code is in the `vscode/` folder. Changed files appear in the Source Control panel with side-by-side diffs. The Ehiko view adds Your work, Assistant, Reviews, Team and Ideas sections, a history graph and an org chart. You can start a project, join a team and invite teammates without opening a terminal.
 
 If Ehiko is not installed, the extension offers to download it. It only accepts a download that is signed with the Ehiko release key. The [extension README](../vscode/README.md) describes it in detail.
 
 ## The assistant
 
-Ehiko can use a local AI model through [Ollama](https://ollama.com). The model runs on your own computer, so nothing you write is sent anywhere. The assistant only makes suggestions and never changes anything by itself.
+Ehiko can use a local AI model through [Ollama](https://ollama.com). The model runs on your own computer, so what you write stays there. The assistant makes suggestions and does not change anything by itself.
 
 - `ehiko assist title` suggests a save message for your changes.
 - `ehiko assist explain` describes your changes in plain words.
@@ -156,12 +156,12 @@ Ehiko understands Git's command names, so `commit`, `status`, `log`, `checkout`,
 
 `ehiko import-git PATH` brings in the history of a Git repository. `ehiko start` does this automatically when the folder already has one. `ehiko export-git DIR` writes a plain Git copy of your project, with authors and times hidden.
 
-Ehiko does not keep a live two-way connection with GitHub, because GitHub can read everything you store there, which is exactly what Ehiko avoids.
+Ehiko does not keep a live two-way connection with GitHub, because GitHub can read what you store there, which is what Ehiko is designed to avoid.
 
 ## Security tools
 
 - `ehiko recovery-code` shows your recovery code again. `ehiko recovery-code --file F` writes a printable copy.
 - `ehiko journal` shows a signed record of the actions taken on this computer, and `ehiko journal --verify` checks that nobody has edited or removed entries.
-- `ehiko heads` and `ehiko witness` check that the host shows every member the same history.
+- `ehiko heads` and `ehiko witness` check whether the host shows members the same history.
 - `ehiko cover` sends a steady stream of messages that look like real ones, which hides when you are actually active.
 - `ehiko sbom` writes a software bill of materials.

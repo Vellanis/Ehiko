@@ -1,8 +1,8 @@
 {
   "name": "ehiko",
-  "displayName": "ehiko \u2014 private version control",
-  "description": "Encrypted, anonymous version control in VS Code: save, review, ideas, a history graph and team setup, without the terminal.",
-  "version": "0.10.0",
+  "displayName": "Ehiko",
+  "description": "Private, encrypted and anonymous version control inside VS Code.",
+  "version": "0.10.1",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -694,7 +694,7 @@
       {
         "id": "ehiko.start",
         "title": "Get started with ehiko",
-        "description": "Private, anonymous version control \u2014 set up in a minute.",
+        "description": "Set up private, anonymous version control in a minute.",
         "steps": [
           {
             "id": "install",
@@ -732,7 +732,7 @@
           {
             "id": "review",
             "title": "Review and approve",
-            "description": "See what's waiting and approve it \u2014 anonymously.\n[Open Reviews](command:workbench.view.extension.ehiko)",
+            "description": "See what's waiting and approve it anonymously.\n[Open Reviews](command:workbench.view.extension.ehiko)",
             "media": {
               "markdown": "media/walkthrough/review.md"
             },
@@ -809,7 +809,7 @@
         "ehiko.saveEditorsFirst": {
           "type": "boolean",
           "default": true,
-          "description": "Save open files that have unsaved edits before ehiko saves, shares, switches ideas or takes changes back \u2014 ehiko only sees what's on disk."
+          "description": "Save open files that have unsaved edits before ehiko saves, shares, switches ideas or takes changes back. Ehiko only sees what is saved on disk."
         },
         "ehiko.ollamaAddress": {
           "type": "string",

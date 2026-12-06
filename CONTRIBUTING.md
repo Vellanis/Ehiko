@@ -10,7 +10,9 @@ Please report security problems privately, as described in [SECURITY.md](SECURIT
 
 ## Contributing code
 
-Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email akim.kern@gmail.com and tell us what you have in mind. We can then talk about how to work together.
+Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email {{EMAIL}} and tell us what you have in mind. We can then talk about how to work together.
+
+Please do not paste code into issues. Describe the problem or idea instead.
 
 ## Building
 
@@ -26,7 +28,7 @@ The program is written to `target/debug/ehiko`. Run `cargo install --path .` to 
 
 ## Running the tests
 
-One command runs every test. You do not need Bash or Python. The tests pass on Windows and Linux; macOS has not been tested yet.
+One command runs all the tests. You do not need Bash or Python. The tests pass on Windows and Linux; macOS has not been tested yet.
 
 ```sh
 cargo test
@@ -34,13 +36,13 @@ cargo test
 
 The unit tests check the cryptography against official test vectors and cover storage, diffs, merging, the policy rules, the peer network messages and more. The tests in the `tests/` folder start real Ehiko processes and act out complete scenarios:
 
-- `tests/adversarial.rs` uses modified clients and a dishonest host, and checks that honest members reject every trick.
+- `tests/adversarial.rs` uses modified clients and a dishonest host, and checks that honest members reject the tricks it tries.
 - `tests/teams.rs` covers hosting, joining, reviews, team votes, moving the host and Git import and export.
 - `tests/consensus.rs` runs four validators and checks agreement, delegation, fallback and recovery.
 - `tests/tokens.rs` checks the anonymous token quotas and double-spend protection.
-- `tests/local.rs` runs every command that works without a team.
+- `tests/local.rs` runs the commands that work without a team.
 - `tests/easy.rs` covers presets, the guided start, invite codes, the browser page, relays and signed upgrades.
-- `tests/e2e.rs` runs a host, a relay and four members through every team feature.
+- `tests/e2e.rs` runs a host, a relay and four members through the team features.
 - `tests/mesh.rs` checks that teammates on different networks find each other through the peer network.
 - `tests/restore.rs` checks going back to old versions, leaving files out and finding the right project folder.
 

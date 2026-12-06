@@ -1,6 +1,6 @@
 # Commands
 
-This page lists every Ehiko command with a short explanation. Run `ehiko help` to see the same list in your terminal.
+This page lists Ehiko's commands with a short explanation. Run `ehiko help` to see the same list in your terminal.
 
 Words in capitals are things you fill in. Words in square brackets are optional.
 
@@ -16,7 +16,7 @@ Words in capitals are things you fill in. Words in square brackets are optional.
 - `ehiko conflicts` shows overlapping changes side by side.
 - `ehiko keep mine`, `ehiko keep theirs` and `ehiko keep both` choose what to keep when changes overlap.
 - `ehiko ui` opens these actions in your browser.
-- `ehiko ask "QUESTION"` suggests a command for what you want to do, but never runs it.
+- `ehiko ask "QUESTION"` suggests a command for what you want to do, but does not run it.
 - `ehiko practice` makes a small sample project to try things in.
 
 ## Starting and joining
@@ -64,7 +64,7 @@ Words in capitals are things you fill in. Words in square brackets are optional.
 - `ehiko delegate NAME` privately gives your vote to another member, and `ehiko delegate me` takes it back.
 - `ehiko validators` shows how many votes each member holds.
 - `ehiko validate` runs a validator, so that your votes help agree on new changes.
-- `ehiko settings ordering validators` proposes that vote holders agree on every change, with the host as a fallback.
+- `ehiko settings ordering validators` proposes that vote holders agree on each change, with the host as a fallback.
 
 ## Moving the team
 
@@ -111,11 +111,11 @@ These commands use a local model through Ollama.
 - `ehiko login NAME`, `ehiko logout` and `ehiko recover NAME` manage your identity on this computer.
 - `ehiko audit request ID --reason "TEXT"` and `ehiko audit approve ID` start and approve a logged request to reveal who made one entry.
 - `ehiko cover` sends cover traffic, which hides when you are active.
-- `ehiko heads` and `ehiko witness LINE` check that the host shows everyone the same history.
+- `ehiko heads` and `ehiko witness LINE` check whether the host shows members the same history.
 - `ehiko watch [--every SECONDS]` keeps the project in sync until you stop it.
 - `ehiko bench` measures how fast Ehiko runs on your computer.
 - `ehiko serve`, `register`, `connect`, `copy`, `send`, `update`, `admin` and `api` are lower-level forms of the commands above.
 
 ## Referring to versions
 
-You can refer to a version in several ways. A branch name means the latest version on that branch. `@` means where you are now. A number from `ehiko review` means that proposal. A version id is written in hexadecimal, and a change id is written in the letters `k` to `z`, so the two can never be confused.
+You can refer to a version in several ways. A branch name means the latest version on that branch. `@` means where you are now. A number from `ehiko review` means that proposal. A version id is written in hexadecimal, and a change id is written in the letters `k` to `z`, so the two look different.
