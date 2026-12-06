@@ -1,0 +1,134 @@
+# Getting started
+
+This guide explains how to install Ehiko, how to start your own project and how to join a team.
+
+## Install Ehiko
+
+### From source
+
+Until the first release is published, building from source is the way to get Ehiko. You need Rust 1.89 or newer, which you can install from https://rustup.rs.
+
+```sh
+git clone https://github.com/Vellanis/Ehiko
+cd Ehiko
+cargo install --path .
+```
+
+Cargo puts the `ehiko` program in its `bin` folder, which is normally already on your PATH. Run `ehiko version` to check that it worked.
+
+### From a release
+
+No releases are published yet. Once they are, you can install Ehiko with one line. The script downloads the right build for your computer, checks it against the published checksums and puts `ehiko` on your PATH.
+
+On Linux and macOS, run this in a terminal.
+
+```sh
+curl -fsSL https://github.com/Vellanis/Ehiko/releases/latest/download/install.sh | sh
+```
+
+On Windows, run this in PowerShell.
+
+```powershell
+irm https://github.com/Vellanis/Ehiko/releases/latest/download/install.ps1 | iex
+```
+
+### Keeping Ehiko up to date
+
+Run `ehiko upgrade` to install the newest release. Ehiko only installs a release whose manifest is signed with the Ehiko release key, and it checks the size and fingerprint of the download before it replaces anything. Run `ehiko upgrade --check` to see whether a newer release exists without installing it.
+
+## Start your own project
+
+Open a terminal in the folder you want to keep versions of and run `ehiko start`.
+
+```sh
+ehiko start --preset just-me
+```
+
+You can also give a folder name, and Ehiko creates it for you.
+
+```sh
+ehiko start myproject --preset just-me
+```
+
+The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder and protected for your user account. Ehiko also shows you a recovery code. Write the recovery code down and keep it somewhere safe, because it is the only way to move your identity to another computer or to get it back after a lost laptop.
+
+If the folder already contains a Git repository, Ehiko brings in its history automatically.
+
+### Choosing a preset
+
+A preset sets sensible rules for the kind of project you are starting. You can change every rule later.
+
+- `just-me` is for a project only you work on.
+- `small-team` lets any teammate approve a change.
+- `company` needs two approvals for a change, and admins decide team changes.
+- `open-source` lets everyone vote on team changes.
+
+The rules are written to a file called `ehiko.policy` in your project, and you can edit it.
+
+## Save your first version
+
+Edit some files in any program you like, then run:
+
+```sh
+ehiko save "Wrote the first notes"
+```
+
+Ehiko has no staging area. The files in your folder are always the pending change, so a save includes everything you changed.
+
+These commands help you look around:
+
+```sh
+ehiko changes
+ehiko compare
+ehiko history
+```
+
+`ehiko changes` lists the files you changed since your last save. `ehiko compare` shows the exact lines. `ehiko history` lists your saved versions.
+
+If you make a mistake, `ehiko undo` takes back your last command, including any changes it made to your files.
+
+## Practise safely
+
+Run `ehiko practice` to get a small sample project called `ehiko-practice`. Nothing in it is shared, so you can try saving, undoing and side ideas there without touching any real work. Delete the folder when you are done.
+
+## Invite teammates
+
+When you want others to work with you, run:
+
+```sh
+ehiko invite
+```
+
+If the project is not shared yet, Ehiko founds a team and starts hosting it from your computer in the background. It then prints a code like `tiger-maple-river-4821` and a link like `ehiko://join/tiger-maple-river-4821@203.0.113.5:7070`. Send either one to your teammate.
+
+A code expires after seven days. You can make it expire sooner with `ehiko invite --hours 2`. A code only lets someone ask to join, so a leaked code does not let anyone in by itself.
+
+## Join a team
+
+Run `ehiko join` with the code you received.
+
+```sh
+ehiko join tiger-maple-river-4821
+```
+
+On the same network, the code finds the host by itself. On a different network, the part of the link after `@` tells Ehiko which computers to ask. Ehiko asks for your name and a password, and then waits until a member lets you in.
+
+A member lets you in with:
+
+```sh
+ehiko admit YOUR-NAME
+```
+
+Members can also use the "Let them in" button in the browser page or the VS Code extension.
+
+## Ask for help
+
+Run `ehiko` with no arguments inside a project to see where you are and what you might want to do next.
+
+Run `ehiko ask` with a question in plain words to get a suggested command. Ehiko only suggests the command and never runs it.
+
+```sh
+ehiko ask "how do I get back yesterday's version?"
+```
+
+Run `ehiko help` to see every command. The [commands page](COMMANDS.md) explains each one.

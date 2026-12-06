@@ -1,0 +1,30 @@
+[package]
+name = "ehiko"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Private, encrypted, anonymous version control"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Vellanis/Ehiko"
+readme = "README.md"
+
+[[bin]]
+name = "ehiko"
+path = "src/main.rs"
+test = false
+doctest = false
+
+[dependencies]
+
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"
+
+[profile.test]
+opt-level = 3
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

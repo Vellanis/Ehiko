@@ -1,0 +1,877 @@
+{
+  "name": "ehiko",
+  "displayName": "ehiko \u2014 private version control",
+  "description": "Encrypted, anonymous version control in VS Code: save, review, ideas, a history graph and team setup, without the terminal.",
+  "version": "0.10.0",
+  "publisher": "Vellanis",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Vellanis/Ehiko"
+  },
+  "homepage": "https://github.com/Vellanis/Ehiko",
+  "bugs": {
+    "url": "https://github.com/Vellanis/Ehiko/issues"
+  },
+  "icon": "media/icon.png",
+  "preview": true,
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "version control",
+    "git",
+    "privacy",
+    "encryption",
+    "code review",
+    "scm"
+  ],
+  "activationEvents": [
+    "workspaceContains:.ehiko",
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "ehiko runs the ehiko program in your workspace folder."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ehiko",
+          "title": "ehiko",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "ehiko": [
+        {
+          "type": "webview",
+          "id": "ehiko.work",
+          "icon": "media/icon.svg",
+          "name": "Your work"
+        },
+        {
+          "type": "webview",
+          "id": "ehiko.assistant",
+          "icon": "media/icon.svg",
+          "name": "Assistant"
+        },
+        {
+          "id": "ehiko.reviews",
+          "icon": "media/icon.svg",
+          "name": "Reviews"
+        },
+        {
+          "id": "ehiko.team",
+          "icon": "media/icon.svg",
+          "name": "Team"
+        },
+        {
+          "id": "ehiko.ideas",
+          "icon": "media/icon.svg",
+          "name": "Ideas"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "scm",
+        "contents": "Use ehiko for private, encrypted version control.\n[Start an ehiko project here](command:ehiko.startHere)\n[Join an ehiko team](command:ehiko.joinTeam)",
+        "when": "ehiko.ready && !ehiko.hasProject && workspaceFolderCount > 0 && config.ehiko.showInSourceControl"
+      },
+      {
+        "view": "ehiko.reviews",
+        "contents": "Nothing waiting for review. When teammates share work, it shows up here with who needs to agree.",
+        "when": "ehiko.hasTeam"
+      },
+      {
+        "view": "ehiko.reviews",
+        "contents": "Reviews appear once you work with a team.\n[Invite teammates](command:ehiko.invite)",
+        "when": "ehiko.hasProject && !ehiko.hasTeam"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ehiko.save",
+        "title": "Save (and share)",
+        "category": "ehiko",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ehiko.saveLocal",
+        "title": "Save on this computer only",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.amend",
+        "title": "Change the last save",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.sync",
+        "title": "Sync with team",
+        "category": "ehiko",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "ehiko.share",
+        "title": "Share for review",
+        "category": "ehiko",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "ehiko.undo",
+        "title": "Undo last action",
+        "category": "ehiko",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "ehiko.idea",
+        "title": "Start or switch idea\u2026",
+        "category": "ehiko",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "ehiko.invite",
+        "title": "Invite a teammate",
+        "category": "ehiko",
+        "icon": "$(person-add)"
+      },
+      {
+        "command": "ehiko.startHere",
+        "title": "Start a project here",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.joinTeam",
+        "title": "Join a team with a code",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.practice",
+        "title": "Make a practice project",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.graph",
+        "title": "Open history graph",
+        "category": "ehiko",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "ehiko.fileHistory",
+        "title": "History of this file",
+        "category": "ehiko",
+        "icon": "$(history)"
+      },
+      {
+        "command": "ehiko.ask",
+        "title": "How do I\u2026?",
+        "category": "ehiko",
+        "icon": "$(question)"
+      },
+      {
+        "command": "ehiko.refresh",
+        "title": "Refresh",
+        "category": "ehiko",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ehiko.keepMine",
+        "title": "Keep mine for all overlapping changes",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.keepTheirs",
+        "title": "Keep theirs for all overlapping changes",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.keepBoth",
+        "title": "Keep both for all overlapping changes",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.access",
+        "title": "Access review",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.journal",
+        "title": "Check the action journal",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.install",
+        "title": "Install ehiko",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.setPath",
+        "title": "Set the path to ehiko",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.tour",
+        "title": "Take the tour",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.openChange",
+        "title": "Open changes",
+        "category": "ehiko",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "ehiko.openFile",
+        "title": "Open file",
+        "category": "ehiko",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "ehiko.discard",
+        "title": "Throw away changes",
+        "category": "ehiko",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "ehiko.approve",
+        "title": "Approve",
+        "category": "ehiko",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ehiko.like",
+        "title": "Like",
+        "category": "ehiko",
+        "icon": "$(thumbsup)"
+      },
+      {
+        "command": "ehiko.comment",
+        "title": "Comment",
+        "category": "ehiko",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "ehiko.openProposal",
+        "title": "Open all changes",
+        "category": "ehiko",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "ehiko.teamChart",
+        "title": "Team org chart, rules and roles",
+        "category": "ehiko",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "ehiko.dashboard",
+        "title": "Show Your work",
+        "category": "ehiko",
+        "icon": "$(layout-sidebar-left)"
+      },
+      {
+        "command": "ehiko.switchTo",
+        "title": "Switch to this idea",
+        "category": "ehiko",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "ehiko.combineIdea",
+        "title": "Bring into current",
+        "category": "ehiko",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "ehiko.deleteIdea",
+        "title": "Delete idea",
+        "category": "ehiko",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "ehiko.compareVersion",
+        "title": "Compare with my files",
+        "category": "ehiko",
+        "icon": "$(compare-changes)"
+      },
+      {
+        "command": "ehiko.reverseVersion",
+        "title": "Take this change back",
+        "category": "ehiko",
+        "icon": "$(reply)"
+      },
+      {
+        "command": "ehiko.copyVersion",
+        "title": "Copy this change into current",
+        "category": "ehiko",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "ehiko.admit",
+        "title": "Let in",
+        "category": "ehiko",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "ehiko.vote",
+        "title": "Vote yes",
+        "category": "ehiko",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ehiko.ignore",
+        "title": "Don't track this",
+        "category": "ehiko",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "ehiko.editIgnore",
+        "title": "Ignored files",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.restoreVersion",
+        "title": "Go back to this version",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.installFromSource",
+        "title": "Install ehiko from its source folder",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.moreActions",
+        "title": "More actions",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.chooseColors",
+        "title": "Colors",
+        "category": "ehiko",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "ehiko.download",
+        "title": "Download ehiko",
+        "category": "ehiko",
+        "icon": "$(cloud-download)"
+      }
+    ],
+    "menus": {
+      "scm/title": [
+        {
+          "command": "ehiko.save",
+          "group": "navigation@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.sync",
+          "group": "navigation@2",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.graph",
+          "group": "navigation@3",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.saveLocal",
+          "group": "1_save@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.amend",
+          "group": "1_save@2",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.share",
+          "group": "1_save@3",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.undo",
+          "group": "1_save@4",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.idea",
+          "group": "2_ideas@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.invite",
+          "group": "3_team@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.ask",
+          "group": "4_help@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.refresh",
+          "group": "4_help@3",
+          "when": "scmProvider == ehiko"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "ehiko.openFile",
+          "group": "inline@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.discard",
+          "group": "inline@2",
+          "when": "scmProvider == ehiko && scmResourceGroup == changes"
+        },
+        {
+          "command": "ehiko.openChange",
+          "group": "1_open@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.fileHistory",
+          "group": "1_open@2",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.discard",
+          "group": "2_modify@1",
+          "when": "scmProvider == ehiko"
+        },
+        {
+          "command": "ehiko.ignore",
+          "group": "3_ignore@1",
+          "when": "scmProvider == ehiko"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "ehiko.keepMine",
+          "group": "1_keep@1",
+          "when": "scmProvider == ehiko && scmResourceGroup == conflicts"
+        },
+        {
+          "command": "ehiko.keepTheirs",
+          "group": "1_keep@2",
+          "when": "scmProvider == ehiko && scmResourceGroup == conflicts"
+        },
+        {
+          "command": "ehiko.keepBoth",
+          "group": "1_keep@3",
+          "when": "scmProvider == ehiko && scmResourceGroup == conflicts"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "ehiko.fileHistory",
+          "group": "navigation@90",
+          "when": "ehiko.hasProject && resourceScheme == file && config.ehiko.showFileHistoryButton"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "ehiko.fileHistory",
+          "when": "ehiko.hasProject && resourceScheme == file"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "ehiko.fileHistory",
+          "group": "7_ehiko",
+          "when": "ehiko.hasProject && !explorerResourceIsFolder"
+        },
+        {
+          "command": "ehiko.ignore",
+          "group": "7_ehiko@1",
+          "when": "ehiko.hasProject"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "ehiko.refresh",
+          "group": "navigation@9",
+          "when": "view == ehiko.work && ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.sync",
+          "group": "navigation@1",
+          "when": "view == ehiko.reviews && ehiko.hasTeam"
+        },
+        {
+          "command": "ehiko.refresh",
+          "group": "navigation@2",
+          "when": "view == ehiko.reviews && ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.idea",
+          "group": "navigation@1",
+          "when": "view == ehiko.ideas && ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.teamChart",
+          "group": "navigation@0",
+          "when": "view == ehiko.team && ehiko.hasTeam"
+        },
+        {
+          "command": "ehiko.invite",
+          "group": "navigation@1",
+          "when": "view == ehiko.team && ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.access",
+          "group": "1_more@1",
+          "when": "view == ehiko.team && ehiko.hasTeam"
+        },
+        {
+          "command": "ehiko.journal",
+          "group": "1_more@2",
+          "when": "view == ehiko.team && ehiko.hasProject"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "ehiko.approve",
+          "group": "inline@1",
+          "when": "view == ehiko.reviews && viewItem == proposal"
+        },
+        {
+          "command": "ehiko.comment",
+          "group": "inline@2",
+          "when": "view == ehiko.reviews && viewItem == proposal"
+        },
+        {
+          "command": "ehiko.openProposal",
+          "group": "inline@4",
+          "when": "view == ehiko.reviews && viewItem == proposal"
+        },
+        {
+          "command": "ehiko.like",
+          "group": "inline@3",
+          "when": "view == ehiko.reviews && viewItem == proposal"
+        },
+        {
+          "command": "ehiko.switchTo",
+          "group": "inline@1",
+          "when": "view == ehiko.ideas && viewItem == idea"
+        },
+        {
+          "command": "ehiko.combineIdea",
+          "group": "inline@2",
+          "when": "view == ehiko.ideas && viewItem == idea"
+        },
+        {
+          "command": "ehiko.deleteIdea",
+          "group": "2_danger@1",
+          "when": "view == ehiko.ideas && viewItem == idea"
+        },
+        {
+          "command": "ehiko.share",
+          "group": "inline@1",
+          "when": "view == ehiko.ideas && viewItem == ideaCurrent && ehiko.hasTeam"
+        },
+        {
+          "command": "ehiko.admit",
+          "group": "inline@1",
+          "when": "view == ehiko.team && viewItem == waiting"
+        },
+        {
+          "command": "ehiko.vote",
+          "group": "inline@1",
+          "when": "view == ehiko.team && viewItem == vote"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "ehiko.openChange",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.openFile",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.discard",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.approve",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.like",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.comment",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.openProposal",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.teamChart",
+          "when": "ehiko.hasTeam"
+        },
+        {
+          "command": "ehiko.dashboard",
+          "when": "ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.switchTo",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.combineIdea",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.deleteIdea",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.compareVersion",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.reverseVersion",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.copyVersion",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.admit",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.vote",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.ignore",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.restoreVersion",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.editIgnore",
+          "when": "ehiko.hasProject"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "ehiko.graph",
+        "key": "ctrl+alt+h",
+        "mac": "cmd+alt+h",
+        "when": "ehiko.hasProject"
+      },
+      {
+        "command": "ehiko.dashboard",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "ehiko.hasProject"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "ehiko.start",
+        "title": "Get started with ehiko",
+        "description": "Private, anonymous version control \u2014 set up in a minute.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install ehiko",
+            "description": "The extension uses the ehiko program.\n[Install ehiko](command:ehiko.install)",
+            "media": {
+              "markdown": "media/walkthrough/install.md"
+            },
+            "completionEvents": [
+              "onContext:ehiko.ready"
+            ]
+          },
+          {
+            "id": "start",
+            "title": "Start or join a project",
+            "description": "Make this folder a project, join a team with a code, or practise.\n[Start here](command:ehiko.startHere)\n[Join a team](command:ehiko.joinTeam)\n[Practice](command:ehiko.practice)",
+            "media": {
+              "markdown": "media/walkthrough/start.md"
+            },
+            "completionEvents": [
+              "onContext:ehiko.hasProject"
+            ]
+          },
+          {
+            "id": "save",
+            "title": "Save your work",
+            "description": "Type what you changed in Source Control and press Ctrl+Enter.\n[Open Source Control](command:workbench.view.scm)",
+            "media": {
+              "markdown": "media/walkthrough/save.md"
+            },
+            "completionEvents": [
+              "onCommand:ehiko.save"
+            ]
+          },
+          {
+            "id": "review",
+            "title": "Review and approve",
+            "description": "See what's waiting and approve it \u2014 anonymously.\n[Open Reviews](command:workbench.view.extension.ehiko)",
+            "media": {
+              "markdown": "media/walkthrough/review.md"
+            },
+            "completionEvents": [
+              "onView:ehiko.reviews"
+            ]
+          },
+          {
+            "id": "invite",
+            "title": "Invite your team",
+            "description": "Get a short code to send to a teammate.\n[Invite a teammate](command:ehiko.invite)",
+            "media": {
+              "markdown": "media/walkthrough/invite.md"
+            },
+            "completionEvents": [
+              "onCommand:ehiko.invite"
+            ]
+          },
+          {
+            "id": "graph",
+            "title": "See the history graph",
+            "description": "Every version and idea at a glance.\n[Open history graph](command:ehiko.graph)",
+            "media": {
+              "markdown": "media/walkthrough/graph.md"
+            },
+            "completionEvents": [
+              "onCommand:ehiko.graph"
+            ]
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "ehiko",
+      "properties": {
+        "ehiko.path": {
+          "type": "string",
+          "default": "ehiko",
+          "description": "Path to the ehiko program.",
+          "scope": "machine"
+        },
+        "ehiko.refreshSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "description": "How often to check the team for new proposals and people waiting to join."
+        },
+        "ehiko.notifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tell me when something new needs my review, someone asks to join, or changes overlap."
+        },
+        "ehiko.confirmDiscard": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask before throwing away changes to a file."
+        },
+        "ehiko.showInSourceControl": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer to start or join an ehiko project in the Source Control panel."
+        },
+        "ehiko.showFileHistoryButton": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show a History button in the editor title bar."
+        },
+        "ehiko.downloadBase": {
+          "type": "string",
+          "default": "https://github.com/Vellanis/Ehiko/releases/latest/download",
+          "description": "Where the Install command downloads ehiko from.",
+          "scope": "machine"
+        },
+        "ehiko.saveEditorsFirst": {
+          "type": "boolean",
+          "default": true,
+          "description": "Save open files that have unsaved edits before ehiko saves, shares, switches ideas or takes changes back \u2014 ehiko only sees what's on disk."
+        },
+        "ehiko.ollamaAddress": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Where Ollama runs, as `host:port`. Leave empty to use this computer. A different computer receives your code and changes, so only use one you trust (for example a GPU box on your own network)."
+        },
+        "ehiko.palette": {
+          "type": "string",
+          "default": "theme",
+          "enum": [
+            "theme",
+            "ocean",
+            "forest",
+            "violet",
+            "sunset",
+            "graphite"
+          ],
+          "enumDescriptions": [
+            "Use your VS Code theme's colors",
+            "Teal buttons, cyan team badge",
+            "Green buttons, mint team badge",
+            "Purple buttons, lavender team badge",
+            "Orange buttons, amber team badge",
+            "Dark grey buttons, silver team badge"
+          ],
+          "description": "Color scheme for the ehiko panels."
+        },
+        "ehiko.accentColor": {
+          "type": "string",
+          "default": "",
+          "pattern": "^(#[0-9a-fA-F]{6})?$",
+          "patternErrorMessage": "Use a hex color like #2563eb, or leave empty",
+          "description": "Your own button color (hex, like #2563eb). Overrides the scheme."
+        },
+        "ehiko.teamColor": {
+          "type": "string",
+          "default": "",
+          "pattern": "^(#[0-9a-fA-F]{6})?$",
+          "patternErrorMessage": "Use a hex color like #22c55e, or leave empty",
+          "description": "Your own color for the team badge (hex). Overrides the scheme."
+        },
+        "ehiko.downloadUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Where to download ehiko releases from (the signed manifest.txt). Leave empty for the official releases.",
+          "scope": "machine"
+        }
+      }
+    },
+    "configurationDefaults": {
+      "files.exclude": {
+        "**/.ehiko": true
+      },
+      "search.exclude": {
+        "**/.ehiko": true
+      },
+      "files.watcherExclude": {
+        "**/.ehiko/**": true
+      },
+      "files.associations": {
+        ".ehikoignore": "ignore"
+      }
+    }
+  }
+}

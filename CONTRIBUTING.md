@@ -1,0 +1,61 @@
+# Contributing to Ehiko
+
+Thank you for wanting to help. This page explains how you can help, and how to build and test Ehiko.
+
+## Reporting bugs and ideas
+
+Open an [issue](https://github.com/Vellanis/Ehiko/issues) to report a bug, ask a question or suggest an idea. For a bug, please include your operating system, the Ehiko version (`ehiko version`), what you did and what happened.
+
+Please report security problems privately, as described in [SECURITY.md](SECURITY.md), and not in a public issue.
+
+## Contributing code
+
+Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email akim.kern@gmail.com and tell us what you have in mind. We can then talk about how to work together.
+
+## Building
+
+You need Rust 1.89 or newer.
+
+```sh
+git clone https://github.com/Vellanis/Ehiko
+cd Ehiko
+cargo build
+```
+
+The program is written to `target/debug/ehiko`. Run `cargo install --path .` to install your build as `ehiko`.
+
+## Running the tests
+
+One command runs every test. You do not need Bash or Python. The tests pass on Windows and Linux; macOS has not been tested yet.
+
+```sh
+cargo test
+```
+
+The unit tests check the cryptography against official test vectors and cover storage, diffs, merging, the policy rules, the peer network messages and more. The tests in the `tests/` folder start real Ehiko processes and act out complete scenarios:
+
+- `tests/adversarial.rs` uses modified clients and a dishonest host, and checks that honest members reject every trick.
+- `tests/teams.rs` covers hosting, joining, reviews, team votes, moving the host and Git import and export.
+- `tests/consensus.rs` runs four validators and checks agreement, delegation, fallback and recovery.
+- `tests/tokens.rs` checks the anonymous token quotas and double-spend protection.
+- `tests/local.rs` runs every command that works without a team.
+- `tests/easy.rs` covers presets, the guided start, invite codes, the browser page, relays and signed upgrades.
+- `tests/e2e.rs` runs a host, a relay and four members through every team feature.
+- `tests/mesh.rs` checks that teammates on different networks find each other through the peer network.
+- `tests/restore.rs` checks going back to old versions, leaving files out and finding the right project folder.
+
+Add `-- --nocapture` to see each check's result as it runs.
+
+To check the VS Code extension's page scripts, run `node vscode/check.js`.
+
+## Project rules
+
+These are the rules the code follows.
+
+- **No third-party dependencies.** `Cargo.toml` has an empty `[dependencies]` section, and the VS Code extension uses only Node and VS Code's own APIs. Continuous integration checks this.
+- **No comments in the code.** The code should explain itself through clear names and small functions. Continuous integration rejects lines in `src/` and `tests/` that start with `//` or `/*`.
+- **Security changes need extra care.** If you change the protocol, the cryptography, the relay, the browser page or the release process, please also review `docs/THREAT_MODEL.md`.
+
+## License
+
+Ehiko is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only).

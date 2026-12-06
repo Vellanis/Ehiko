@@ -1,0 +1,24 @@
+{
+  "version": "0.1.0",
+  "description": "Private, anonymous version control: encrypted code, nameless reviews, team rules",
+  "homepage": "https://github.com/Vellanis/Ehiko",
+  "license": "AGPL-3.0-only",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Vellanis/Ehiko/releases/download/v0.1.0/ehiko-windows-x86_64.exe#/ehiko.exe",
+      "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
+    },
+    "arm64": {
+      "url": "https://github.com/Vellanis/Ehiko/releases/download/v0.1.0/ehiko-windows-aarch64.exe#/ehiko.exe",
+      "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
+    }
+  },
+  "bin": "ehiko.exe",
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": { "url": "https://github.com/Vellanis/Ehiko/releases/download/v$version/ehiko-windows-x86_64.exe#/ehiko.exe" },
+      "arm64": { "url": "https://github.com/Vellanis/Ehiko/releases/download/v$version/ehiko-windows-aarch64.exe#/ehiko.exe" }
+    }
+  }
+}

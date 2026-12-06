@@ -1,0 +1,40 @@
+# Incident response
+
+Short playbooks for the incidents most likely to matter. In every case: write down what happened and when, act, then review what to change.
+
+## A member's laptop is lost or their key may be leaked
+
+1. Someone who decides team changes runs `ehiko admin remove NAME` (it needs the usual votes).
+2. Run `ehiko access` to confirm they're gone and check nothing else looks wrong.
+3. The member gets a new identity on a new computer and asks to join again (`ehiko invite` → `ehiko join CODE` → `ehiko admit NAME`).
+4. If the person was an auditor, set auditors again (`ehiko settings auditors ...`) so a new key is dealt.
+5. Remember: anything they could already read, they may still have. Rotate secrets that were in the code.
+
+## The host computer is compromised
+
+The host can't read content or tell who did what, but it can refuse service or show a forked history.
+
+1. Members compare views: `ehiko heads` on one computer, `ehiko witness LINE` on another.
+2. Start a host on a trusted computer (`ehiko host --background` in a project) and vote to move hosting there (`ehiko vote-host HOST:PORT/KEY`).
+3. Once moved, everyone's `ehiko sync` follows the new host automatically.
+
+## A relay is compromised
+
+A relay only forwards sealed traffic. Switch to another relay (`ehiko config relay ADDRESS`, and `ehiko host --relay ADDRESS` on the host) and make new invite codes; old codes published there may be withheld.
+
+## The release signing key may be leaked
+
+1. Stop publishing releases.
+2. Generate a new key offline (`ehiko release keygen`).
+3. Build a release with the new public key embedded (`EHIKO_RELEASE_PUBKEY`), sign it with the **old** key one last time so existing installs can upgrade to it, and announce the rotation in a security advisory.
+4. Revoke the old key's trust in release notes and the website. Builds from then on only accept the new key.
+
+## A vulnerability is reported
+
+Follow `SECURITY.md`: confirm within 2 working days, assess within 7, fix critical and high issues within 30 days, publish an advisory with the fix.
+
+## Someone posts abuse anonymously
+
+1. Get the entry id: `ehiko review --ids`.
+2. An auditor files a request with a written reason: `ehiko audit request ID --reason "..."`. Every member sees it.
+3. Other auditors decide independently whether to approve (`ehiko audit approve REQUEST`). Only when the threshold is reached is the author revealed — to everyone.

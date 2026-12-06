@@ -1,0 +1,121 @@
+# Commands
+
+This page lists every Ehiko command with a short explanation. Run `ehiko help` to see the same list in your terminal.
+
+Words in capitals are things you fill in. Words in square brackets are optional.
+
+## Everyday work
+
+- `ehiko` shows where you are and what you might do next. Outside a project, it offers to start a project, join a team or practise.
+- `ehiko save "MESSAGE"` saves a version of your files and, on a team, sends it for review.
+- `ehiko undo` takes back the last thing you did, including the changes it made to your files.
+- `ehiko idea NAME` starts a side idea, or switches to it if it already exists.
+- `ehiko ideas` lists your side ideas.
+- `ehiko share` sends your work to the team for review.
+- `ehiko sync` brings in the team's latest work.
+- `ehiko conflicts` shows overlapping changes side by side.
+- `ehiko keep mine`, `ehiko keep theirs` and `ehiko keep both` choose what to keep when changes overlap.
+- `ehiko ui` opens these actions in your browser.
+- `ehiko ask "QUESTION"` suggests a command for what you want to do, but never runs it.
+- `ehiko practice` makes a small sample project to try things in.
+
+## Starting and joining
+
+- `ehiko start [FOLDER] [--preset PRESET]` starts a project. The presets are `just-me`, `small-team`, `company` and `open-source`.
+- `ehiko invite [--hours N]` prints a short code for teammates and starts hosting in the background if needed.
+- `ehiko join CODE` joins a team with a code or an `ehiko://join/` link.
+- `ehiko host` lets teammates reach this computer. Add `--background` to keep it running in the background, `--stop` to stop it, or `--relay ADDRESS` to be reachable through a relay.
+
+## Saving your work
+
+- `ehiko changes` lists the files you changed.
+- `ehiko compare` shows the exact lines that changed.
+- `ehiko record "MESSAGE"` saves a version without sharing it. Add `--amend` to replace your last version.
+- `ehiko history` lists past versions.
+- `ehiko show [VERSION] FILE` prints a file as it was in a version.
+- `ehiko discard [FILES]` throws away edits you have not saved.
+- `ehiko restore VERSION [FILES]` puts files back to how they were in a version, as changes you can save.
+- `ehiko ignore PATTERN` tells Ehiko to leave matching files alone. Add `--list` to see the patterns or `--remove PATTERN` to remove one.
+
+## Side branches
+
+- `ehiko branch NAME` makes a branch, and `ehiko switch NAME` goes to it.
+- `ehiko combine NAME` brings a branch into the current one. Add `--abort` to cancel.
+- `ehiko move NAME` replays your work on top of another branch. Add `--continue` or `--abort` when it stops.
+- `ehiko copy-change VERSION` takes one change from somewhere else.
+- `ehiko reverse VERSION` undoes one old change.
+
+## Working with your team
+
+- `ehiko propose` suggests your work for the main version. `ehiko save` and `ehiko share` do this for you.
+- `ehiko review` lists numbered proposals and their comments.
+- `ehiko approve N` approves proposal number N, without your name.
+- `ehiko comment N "TEXT"` comments on proposal number N, without your name.
+- `ehiko like N` likes proposal number N, without your name.
+- `ehiko admit NAME [GROUPS]` votes to let in someone who ran `ehiko join`.
+- `ehiko votes` lists team changes that are waiting for votes, and `ehiko vote N` votes for one.
+- `ehiko settings [NAME VALUE]` shows or proposes team rules, such as who decides, how many votes are needed, the auditors, the host, the ordering mode, the relay and the AI model.
+- `ehiko config [NAME VALUE]` shows or changes this computer's own settings, such as `relay`, `lan`, `autoshare`, `mesh` and `upnp`.
+- `ehiko members` lists people and groups.
+- `ehiko access` gives an access review. Add `--export FILE.csv` to save it.
+
+## Agreeing without a single host
+
+- `ehiko delegate NAME` privately gives your vote to another member, and `ehiko delegate me` takes it back.
+- `ehiko validators` shows how many votes each member holds.
+- `ehiko validate` runs a validator, so that your votes help agree on new changes.
+- `ehiko settings ordering validators` proposes that vote holders agree on every change, with the host as a fallback.
+
+## Moving the team
+
+- `ehiko vote-host INVITE` votes to move hosting to another computer.
+- `ehiko password` sets your password on the current host.
+- `ehiko relay [--listen ADDRESS]` runs a relay that hosts behind routers can connect through.
+
+## Git
+
+- `ehiko import-git [PATH]` brings in a Git repository's history.
+- `ehiko export-git FOLDER` writes a plain Git copy with authors and times hidden.
+- Git's own command names also work: `init`, `status`, `diff`, `commit`, `log`, `checkout`, `merge`, `rebase`, `cherry-pick`, `revert`, `clone`, `pull`, `push` and `fetch`.
+
+## Security and upkeep
+
+- `ehiko journal` shows the signed record of actions on this computer. Add `--verify` to check it or `--export FILE` to save it.
+- `ehiko recovery-code` shows your recovery code. Add `--file FILE` to write a printable copy or `--saved` to confirm you have stored it.
+- `ehiko upgrade` installs the newest signed release. Add `--check` to only look.
+- `ehiko sbom [--out FILE]` writes a software bill of materials in CycloneDX format.
+- `ehiko version` prints which version of Ehiko this is.
+
+## Peer network
+
+- `ehiko peers` shows the teammates' computers this one knows about, and how others reach it.
+
+## Assistant
+
+These commands use a local model through Ollama.
+
+- `ehiko assist title` suggests a save message.
+- `ehiko assist explain` explains your changes in plain words.
+- `ehiko assist check` looks for mistakes before you save.
+- `ehiko assist file PATH` explains a file.
+- `ehiko assist summarize VERSION [BASE]` summarizes a change.
+- `ehiko assist catchup [N]` summarizes the team's recent work.
+- `ehiko assist resolve FILE` suggests how to combine overlapping changes.
+- `ehiko assist paraphrase "TEXT"` rewrites text so your writing style is harder to recognize.
+- `ehiko assist prompt "TEXT" [--file PATH] [--changes]` asks the model anything.
+- `ehiko assist status` shows whether Ollama is running and which models you have.
+- `ehiko assist pull MODEL` downloads a model, and `ehiko assist model NAME` chooses one.
+
+## Less common
+
+- `ehiko login NAME`, `ehiko logout` and `ehiko recover NAME` manage your identity on this computer.
+- `ehiko audit request ID --reason "TEXT"` and `ehiko audit approve ID` start and approve a logged request to reveal who made one entry.
+- `ehiko cover` sends cover traffic, which hides when you are active.
+- `ehiko heads` and `ehiko witness LINE` check that the host shows everyone the same history.
+- `ehiko watch [--every SECONDS]` keeps the project in sync until you stop it.
+- `ehiko bench` measures how fast Ehiko runs on your computer.
+- `ehiko serve`, `register`, `connect`, `copy`, `send`, `update`, `admin` and `api` are lower-level forms of the commands above.
+
+## Referring to versions
+
+You can refer to a version in several ways. A branch name means the latest version on that branch. `@` means where you are now. A number from `ehiko review` means that proposal. A version id is written in hexadecimal, and a change id is written in the letters `k` to `z`, so the two can never be confused.

@@ -1,0 +1,18 @@
+PackageIdentifier: Vellanis.Ehiko
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Vellanis
+PackageName: ehiko
+PublisherUrl: https://github.com/Vellanis
+PackageUrl: https://github.com/Vellanis/Ehiko
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/Vellanis/Ehiko/blob/main/LICENSE
+ShortDescription: Private, anonymous version control. Encrypted code, nameless reviews, team rules.
+Moniker: ehiko
+Tags:
+  - version-control
+  - encryption
+  - privacy
+  - code-review
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

@@ -1,0 +1,143 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin: ehiko
+            static: true
+            run: true
+          - name: linux-aarch64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            bin: ehiko
+            static: true
+            run: false
+            cross: true
+          - name: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bin: ehiko
+            static: false
+            run: true
+          - name: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            bin: ehiko
+            static: false
+            run: false
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: ehiko.exe
+            static: true
+            run: true
+          - name: windows-aarch64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            bin: ehiko.exe
+            static: true
+            run: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      EHIKO_RELEASE_PUBKEY: ${{ secrets.EHIKO_RELEASE_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install ARM64 Linux cross toolchain
+        if: matrix.cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+      - name: Build
+        shell: bash
+        run: |
+          if [ "${{ matrix.static }}" = "true" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          cargo build --locked --release --target ${{ matrix.target }}
+      - name: Check the binary runs
+        if: matrix.run
+        shell: bash
+        run: target/${{ matrix.target }}/release/${{ matrix.bin }} help
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          ext=""
+          if [ "${{ matrix.bin }}" = "ehiko.exe" ]; then ext=".exe"; fi
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/ehiko-${{ matrix.name }}${ext}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ehiko-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  macos-universal:
+    name: build macos-universal
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ehiko-macos-*
+          merge-multiple: true
+      - name: Combine into one universal binary
+        run: |
+          lipo -create ehiko-macos-aarch64 ehiko-macos-x86_64 -output ehiko-macos-universal
+          chmod +x ehiko-macos-universal
+          lipo -info ehiko-macos-universal
+          ./ehiko-macos-universal help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ehiko-macos-universal
+          path: ehiko-macos-universal
+
+  release:
+    name: publish release
+    needs: [build, macos-universal]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Checksums and install scripts
+        working-directory: dist
+        run: |
+          chmod +x ehiko-linux-* ehiko-macos-* || true
+          cp ../src/install/install.sh ../src/install/install.ps1 .
+          sha256sum ehiko-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Draft release (code-sign, then add manifest.txt and sbom.cdx.json before publishing — docs/RELEASING.md)
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          draft: true
+          generate_release_notes: true

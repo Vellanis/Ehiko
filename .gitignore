@@ -1,0 +1,5 @@
+/target
+*.vsix
+node_modules/
+/dist
+*.key

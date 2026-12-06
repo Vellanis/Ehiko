@@ -1,0 +1,16 @@
+PackageIdentifier: Vellanis.Ehiko
+PackageVersion: 0.1.0
+InstallerType: portable
+Commands:
+  - ehiko
+Protocols:
+  - ehiko
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Vellanis/Ehiko/releases/download/v0.1.0/ehiko-windows-x86_64.exe
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_SHA256SUMS
+  - Architecture: arm64
+    InstallerUrl: https://github.com/Vellanis/Ehiko/releases/download/v0.1.0/ehiko-windows-aarch64.exe
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_SHA256SUMS
+ManifestType: installer
+ManifestVersion: 1.6.0

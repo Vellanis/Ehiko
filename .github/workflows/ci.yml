@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  policy:
+    name: project rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No third-party dependencies
+        run: |
+          deps=$(awk '/^\[dependencies\]/{f=1;next} /^\[/{f=0} f && NF' Cargo.toml)
+          if [ -n "$deps" ]; then echo "Cargo.toml lists dependencies:"; echo "$deps"; exit 1; fi
+          if [ "$(grep -c '^\[\[package\]\]' Cargo.lock)" -ne 1 ]; then echo "Cargo.lock has more than one package"; exit 1; fi
+      - name: No comments in code
+        run: |
+          if grep -rnE '^\s*(//|/\*)' src tests --include='*.rs'; then echo "comments found (project rule: code stays comment-free)"; exit 1; fi
+
+  test:
+    name: test (${{ matrix.os }})
+    needs: policy
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Build
+        run: cargo build --locked
+      - name: Static analysis
+        run: cargo clippy --locked --all-targets -- -A clippy::all -D clippy::correctness -D clippy::suspicious
+      - name: Test
+        run: cargo test --locked -- --nocapture
+      - name: Software bill of materials
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo run --locked --quiet -- sbom --out sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: sbom
+          path: sbom.cdx.json
+
+  msrv:
+    name: minimum Rust version (1.89)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+      - run: cargo build --locked
+
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --check vscode/extension.js && node --check vscode/panels.js && node --check vscode/work.js && node --check vscode/assistant.js && node --check vscode/download.js && node vscode/check.js
+      - run: sh vscode/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode-extension
+          path: vscode/*.vsix

@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ehiko</title>
+<style>
+:root{--ink:#1d2430;--muted:#5f6b78;--line:#d7dce3;--seal:#4b47c4;--seal-soft:#efeefe;--ok:#1f7a4d;--ok-soft:#e8f5ee;--warn:#9a5b00;--warn-soft:#fdf3e1;--bad:#b23a48;--bg:#f6f7f9;--mono:ui-monospace,"Cascadia Code",Menlo,Consolas,monospace;--sans:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+#reminder{margin-bottom:20px}
+main>.card{margin-top:20px}
+#reminder p{margin:0 0 10px}
+body{margin:0;font:400 16px/1.5 var(--sans);color:var(--ink);background:var(--bg)}
+:focus-visible{outline:3px solid var(--seal);outline-offset:2px}
+header{background:#fff;border-bottom:2px solid var(--ink);padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+.brand{font-weight:700;font-size:20px}
+.where{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted)}
+.where b{color:var(--ink)}
+select,input,textarea,button{font:inherit;color:inherit}
+select,input[type=text]{border:2px solid var(--ink);background:#fff;padding:6px 10px;min-height:38px}
+button{border:2px solid var(--ink);background:#fff;padding:6px 14px;min-height:38px;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+button.primary{background:var(--seal);color:#fff}
+button.quiet{box-shadow:none;border-color:var(--line)}
+button:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.status{margin-left:auto;display:flex;gap:10px;align-items:center}
+.dot{display:inline-block;width:12px;height:12px;border:2px solid var(--ink);background:#c5cdd8;vertical-align:-1px;margin-right:6px}
+.dot.on{background:#2fbf71}.dot.off{background:#e0474c}
+nav[role=tablist]{display:flex;gap:0;padding:0 20px;background:#fff;border-bottom:2px solid var(--ink)}
+nav button{border:0;box-shadow:none;border-bottom:4px solid transparent;padding:12px 18px;background:none;font-weight:600}
+nav button[aria-selected=true]{border-bottom-color:var(--seal);color:var(--seal)}
+.count{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;background:var(--seal);color:#fff;font-size:13px;text-align:center}
+main{max-width:1100px;margin:0 auto;padding:20px}
+section[role=tabpanel]{display:grid;gap:20px}
+.card{background:#fff;border:2px solid var(--ink);padding:16px 18px}
+.card h2{margin:0 0 10px;font-size:18px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:20px}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{border-top:1px solid var(--line);padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+ul.list li:first-child{border-top:0}
+.file{background:none;border:0;box-shadow:none;padding:2px 0;min-height:0;text-align:left;font:15px var(--mono);text-decoration:underline;text-underline-offset:3px}
+.file[aria-current=true]{color:var(--seal);font-weight:700}
+.tag{font:600 12px var(--sans);padding:1px 6px;border:1px solid var(--line)}
+.tag.added{background:var(--ok-soft);color:var(--ok)}.tag.changed{background:var(--seal-soft);color:var(--seal)}.tag.removed{background:#fdecee;color:var(--bad)}
+pre.diff{margin:0;max-height:440px;overflow:auto;background:#1d2430;color:#e9edf3;padding:12px;font:13.5px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word}
+.add{color:#8ff0b8}.del{color:#ff9aa5}.hunk{color:#b3aff7}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row input[type=text]{flex:1;min-width:200px}
+.muted{color:var(--muted)}
+.banner{border:2px solid var(--warn);background:var(--warn-soft);padding:12px 14px}
+.banner.ok{border-color:var(--ok);background:var(--ok-soft)}
+.needs{font-size:14px;color:var(--muted)}
+.comment{border-left:4px solid var(--line);padding-left:10px;margin:6px 0}
+#log{background:#1d2430;color:#e9edf3;font:13.5px/1.5 var(--mono);white-space:pre-wrap;padding:12px;min-height:44px;max-height:220px;overflow:auto;margin:0}
+.code{font:700 22px var(--mono);letter-spacing:.02em;background:var(--seal-soft);padding:10px 14px;display:inline-block;border:2px dashed var(--seal)}
+.grow{flex:1;min-width:160px}
+#home{color:var(--seal);font-weight:600}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:800px){.grid2{grid-template-columns:1fr}.status{margin-left:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">ehiko</span>
+  <a id="home" href="/home" hidden>All projects</a>
+  <div class="where">
+    <span id="project"></span>
+    <label for="idea">on</label>
+    <select id="idea" aria-label="Branch (idea)"></select>
+    <button class="quiet" id="newidea">New idea</button>
+  </div>
+  <div class="status">
+    <span id="online" aria-live="polite"></span>
+    <button id="sync">Sync</button>
+  </div>
+</header>
+<nav role="tablist" aria-label="Sections">
+  <button role="tab" id="tab-changes" aria-controls="p-changes" aria-selected="true">Changes<span class="count" id="c-changes" hidden></span></button>
+  <button role="tab" id="tab-reviews" aria-controls="p-reviews" aria-selected="false" tabindex="-1">Reviews<span class="count" id="c-reviews" hidden></span></button>
+  <button role="tab" id="tab-team" aria-controls="p-team" aria-selected="false" tabindex="-1">Team<span class="count" id="c-team" hidden></span></button>
+</nav>
+<main>
+  <div id="reminder" class="banner" hidden></div>
+  <section role="tabpanel" id="p-changes" aria-labelledby="tab-changes">
+    <section class="card" id="filehist" hidden aria-labelledby="fhhead">
+      <h2 id="fhhead">Versions of <span id="fhname"></span></h2>
+      <p class="muted">Restoring puts that version back in the file. Your current version stays in the history, so nothing is lost.</p>
+      <ul class="list" id="fhlist"></ul>
+    </section>
+    <div id="conflicts" class="banner" hidden></div>
+    <div class="grid2">
+      <div class="card">
+        <h2>What you changed</h2>
+        <ul class="list" id="changes"></ul>
+        <p class="muted" id="nochanges" hidden>Nothing changed since your last save.</p>
+      </div>
+      <div class="card">
+        <h2 id="difftitle">Pick a file to see its changes</h2>
+        <pre class="diff" id="diff" tabindex="0" aria-label="Line changes"></pre>
+      </div>
+    </div>
+    <div class="card">
+      <h2><label for="msg">Save a version</label></h2>
+      <div class="row">
+        <input type="text" id="msg" placeholder="What did you change?" autocomplete="off">
+        <button class="primary" id="save">Save</button>
+        <button id="undo">Undo last action</button>
+        <button id="share" hidden>Share for review</button>
+      </div>
+      <p class="muted" id="savehint"></p>
+    </div>
+    <div class="card">
+      <h2>History</h2>
+      <ul class="list" id="history"></ul>
+    </div>
+  </section>
+  <section role="tabpanel" id="p-reviews" aria-labelledby="tab-reviews" hidden>
+    <div class="card">
+      <h2>Waiting for review</h2>
+      <p class="muted">Approvals and comments don't carry your name.</p>
+      <ul class="list" id="proposals"></ul>
+      <p class="muted" id="noproposals" hidden>Nothing waiting for review.</p>
+    </div>
+    <div class="card">
+      <h2>Comments</h2>
+      <div id="comments"></div>
+      <p class="muted" id="nocomments" hidden>No comments yet.</p>
+    </div>
+  </section>
+  <section role="tabpanel" id="p-team" aria-labelledby="tab-team" hidden>
+    <div class="card" id="solo" hidden>
+      <h2>Only on this computer</h2>
+      <p>To work on this project with others, run <code>ehiko invite</code> in a terminal in this folder. It asks you to pick a password once, then gives you a short code to send to teammates.</p>
+    </div>
+    <div class="card" id="invitecard" hidden>
+      <h2>Invite someone</h2>
+      <p>Make a code and send it to them. They type <code>ehiko join</code> and the code.</p>
+      <button class="primary" id="invite2">Make an invite code</button>
+      <p id="code" aria-live="polite"></p>
+    </div>
+    <div class="card" id="waitingcard" hidden>
+      <h2>Waiting to join</h2>
+      <ul class="list" id="waiting"></ul>
+    </div>
+    <div class="card" id="votescard" hidden>
+      <h2>Team changes waiting for votes</h2>
+      <ul class="list" id="votes"></ul>
+    </div>
+    <div class="card" id="memberscard" hidden>
+      <h2>Members</h2>
+      <ul class="list" id="members"></ul>
+    </div>
+  </section>
+  <div class="card">
+    <h2 id="loghead">Last action</h2>
+    <pre id="log" aria-live="polite" aria-labelledby="loghead"></pre>
+  </div>
+</main>
+<script>
+const params = new URLSearchParams(location.search);
+const token = params.get("t") || sessionStorage.getItem("ehiko-token") || "";
+const projectParam = params.get("p");
+if (projectParam !== null) sessionStorage.setItem("ehiko-project", projectParam);
+const project = sessionStorage.getItem("ehiko-project");
+const fileParam = params.get("file");
+if (params.get("t")) sessionStorage.setItem("ehiko-token", token);
+if (params.get("t") || projectParam !== null) history.replaceState(null, "", "/");
+const $ = id => document.getElementById(id);
+let state = null, selected = null, busy = false;
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "X-Ehiko-Token": token, "X-Ehiko-Project": project ?? "", "Content-Type": "application/json" } });
+  if (r.status === 403) throw new Error("This page needs the link that `ehiko ui` printed. Open it again from the terminal.");
+  const ct = r.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body.error || body);
+  return body;
+}
+
+function log(text) { $("log").textContent = text; }
+
+async function run(args, after) {
+  if (busy) return;
+  busy = true;
+  document.body.setAttribute("aria-busy", "true");
+  log("ehiko " + args.join(" ") + "\n…");
+  try {
+    const r = await api("/api/run", { method: "POST", body: JSON.stringify({ args }) });
+    log("ehiko " + args.join(" ") + "\n" + r.output);
+    if (after) after(r);
+  } catch (e) { log(e.message); }
+  busy = false;
+  document.body.removeAttribute("aria-busy");
+  await refresh();
+}
+
+function setCount(id, n) { const c = $(id); c.hidden = !n; c.textContent = n || ""; }
+
+function render(s) {
+  state = s;
+  $("project").textContent = s.project;
+  const sel = $("idea");
+  sel.replaceChildren();
+  const names = s.ideas.length ? s.ideas.map(i => i.name) : [s.branch];
+  for (const n of names) sel.append(el("option", { value: n, text: n === "main" ? "main" : n }));
+  sel.value = s.branch;
+  const t = s.team;
+  $("online").replaceChildren(el("span", { class: "dot " + (t ? (t.online ? "on" : "off") : ""), "aria-hidden": "true" }), t ? (t.online ? "team host online" : "team host offline — your work is safe here") : "only on this computer");
+  $("sync").hidden = !t;
+
+  const ch = $("changes");
+  ch.replaceChildren();
+  for (const c of s.changes) {
+    const b = el("button", { class: "file", text: c.path, "aria-current": String(selected === c.path), on: { click: () => showDiff(c.path) } });
+    ch.append(el("li", {}, el("span", { class: "tag " + c.kind, text: c.kind }), b));
+  }
+  $("nochanges").hidden = s.changes.length > 0;
+  setCount("c-changes", s.changes.length);
+  if (selected && !s.changes.some(c => c.path === selected)) { selected = null; $("diff").textContent = ""; $("difftitle").textContent = "Pick a file to see its changes"; }
+
+  const cf = $("conflicts");
+  cf.hidden = !s.conflicts.length;
+  if (s.conflicts.length) {
+    cf.replaceChildren(el("p", { text: "Some changes overlap (" + s.conflicts.join(", ") + "). Pick which version to keep, then save." }),
+      el("div", { class: "row" },
+        el("button", { text: "Keep mine", on: { click: () => run(["keep", "mine"]) } }),
+        el("button", { text: "Keep theirs", on: { click: () => run(["keep", "theirs"]) } }),
+        el("button", { text: "Keep both", on: { click: () => run(["keep", "both"]) } })));
+  }
+  $("share").hidden = !(t && !t.shared && s.changes.length === 0 && s.head);
+  $("savehint").textContent = t ? "Saving also shares your work with the team." : "Saved on this computer.";
+
+  const h = $("history");
+  h.replaceChildren();
+  for (const v of s.history) h.append(el("li", {}, el("code", { text: v.id }), el("span", { text: v.title + (v.combine ? " (combine)" : "") })));
+  if (!s.history.length) h.append(el("li", { class: "muted", text: "Nothing saved yet." }));
+
+  const rem = $("reminder");
+  rem.hidden = !s.reminders.includes("recovery");
+  if (!rem.hidden) rem.replaceChildren(el("p", { text: "Keep your recovery code somewhere safe — it's the only way back in if this computer is lost. In a terminal run: ehiko recovery-code" }),
+    el("button", { text: "I've stored it", on: { click: () => run(["recovery-code", "--saved"]) } }));
+
+  const pr = $("proposals");
+  pr.replaceChildren();
+  let reviews = 0;
+  if (t) {
+    for (const p of t.proposals) {
+      reviews++;
+      const need = p.needs.length ? p.needs.map(n => n.has + " of " + n.need + " approvals from " + n.group).join(", ") : "needs no approvals";
+      const input = el("input", { type: "text", placeholder: "Write a comment", "aria-label": "Comment on proposal " + p.n });
+      pr.append(el("li", {},
+        el("div", { style: "flex:1;min-width:240px" }, el("b", { text: "#" + p.n + " " + p.title }), el("div", { class: "needs", text: need + (p.likes ? " · " + p.likes + " likes" : "") })),
+        el("button", { class: "primary", text: "Approve", on: { click: () => run(["approve", String(p.n)]) } }),
+        el("button", { class: "quiet", text: "Like", on: { click: () => run(["like", String(p.n)]) } }),
+        el("div", { class: "row", style: "flex-basis:100%" }, input, el("button", { text: "Comment", on: { click: () => input.value.trim() && run(["comment", String(p.n), input.value.trim()]) } }))));
+    }
+  }
+  $("noproposals").hidden = reviews > 0;
+  setCount("c-reviews", reviews);
+  const cm = $("comments");
+  cm.replaceChildren();
+  if (t) for (const c of t.comments) cm.append(el("p", { class: "comment" }, el("b", { text: c.who + ": " }), c.text, el("span", { class: "muted", text: "  (change " + c.thread + ")" })));
+  $("nocomments").hidden = !!(t && t.comments.length);
+
+  $("solo").hidden = !!t;
+  $("invitecard").hidden = !t;
+  const w = $("waiting");
+  w.replaceChildren();
+  $("waitingcard").hidden = !(t && t.waiting.length);
+  if (t) for (const n of t.waiting) w.append(el("li", {}, el("b", { text: n }), t.decider ? el("button", { class: "primary", text: "Let " + n + " in", on: { click: () => run(["admit", n]) } }) : el("span", { class: "muted", text: "someone who decides team changes can let them in" })));
+  const vt = $("votes");
+  vt.replaceChildren();
+  $("votescard").hidden = !(t && t.votes.length);
+  if (t) for (const v of t.votes) vt.append(el("li", {}, el("span", { style: "flex:1", text: v.what + " (" + v.have + "/" + v.need + ")" }), t.decider ? el("button", { text: "Vote yes", on: { click: () => run(["vote", String(v.n)]) } }) : null));
+  const mb = $("members");
+  mb.replaceChildren();
+  $("memberscard").hidden = !t;
+  if (t) for (const m of t.members) mb.append(el("li", {}, el("b", { text: m.name + (m.name === t.me ? " (you)" : "") }), el("span", { class: "muted", text: m.groups })));
+  setCount("c-team", t ? t.waiting.length + (t.decider ? t.votes.length : 0) : 0);
+}
+
+async function showDiff(path) {
+  selected = path;
+  $("difftitle").textContent = path;
+  document.querySelectorAll(".file").forEach(b => b.setAttribute("aria-current", String(b.textContent === path)));
+  try {
+    const d = await api("/api/diff?path=" + encodeURIComponent(path));
+    const pre = $("diff");
+    pre.replaceChildren();
+    for (const line of (d || "(no line changes to show)").split("\n")) {
+      const cls = line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : line.startsWith("@@") ? "hunk" : "";
+      pre.append(el("span", { class: cls, text: line + "\n" }));
+    }
+  } catch (e) { log(e.message); }
+}
+
+async function refresh() {
+  try { render(await api("/api/state")); } catch (e) { log(e.message); }
+}
+
+function selectTab(id) {
+  for (const t of document.querySelectorAll("[role=tab]")) {
+    const on = t.id === id;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+    if (on) t.focus();
+  }
+}
+const tabs = [...document.querySelectorAll("[role=tab]")];
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => selectTab(t.id));
+  t.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") selectTab(tabs[(i + 1) % tabs.length].id);
+    if (e.key === "ArrowLeft") selectTab(tabs[(i + tabs.length - 1) % tabs.length].id);
+  });
+});
+
+$("save").addEventListener("click", () => {
+  const m = $("msg").value.trim();
+  if (!m && state && (state.changes.length || state.merging)) { $("msg").focus(); log("Say what you changed first."); return; }
+  run(m ? ["save", m] : ["save"], r => { if (r.ok) $("msg").value = ""; });
+});
+$("msg").addEventListener("keydown", e => { if (e.key === "Enter") $("save").click(); });
+$("undo").addEventListener("click", () => run(["undo"]));
+$("share").addEventListener("click", () => run(["share"]));
+$("sync").addEventListener("click", () => run(["sync"]));
+$("idea").addEventListener("change", e => run(["switch", e.target.value]));
+$("newidea").addEventListener("click", () => {
+  const n = prompt("Name for the new idea (letters, numbers, dashes):");
+  if (n && /^[A-Za-z0-9._-]+$/.test(n)) run(["idea", n]);
+  else if (n) log("Use letters, numbers, dots, dashes or underscores.");
+});
+const inviteFn = () => run(["invite"], r => {
+  const m = r.output.match(/ehiko join ([a-z]+-[a-z]+-[a-z]+-\d{4})/);
+  $("code").replaceChildren(...(m ? [el("span", { text: "Send them: " }), el("span", { class: "code", text: "ehiko join " + m[1] })] : []));
+});
+$("invite2").addEventListener("click", inviteFn);
+refresh();
+setInterval(() => { if (!busy && document.visibilityState === "visible") refresh(); }, 15000);
+if (project !== null) $("home").hidden = false;
+async function fileHistory(path) {
+  $("filehist").hidden = false;
+  $("fhname").textContent = path;
+  const list = $("fhlist");
+  list.replaceChildren(el("li", { text: "Loading…" }));
+  try {
+    const versions = await api("/api/file-history?path=" + encodeURIComponent(path));
+    list.replaceChildren();
+    if (!versions.length) list.append(el("li", { class: "muted", text: "No saved versions of this file yet." }));
+    versions.forEach((v, i) => {
+      const restore = el("button", { text: i === 0 ? "Latest" : "Restore", on: { click: async () => {
+        restore.disabled = true;
+        try { const r = await api("/api/restore", { method: "POST", body: JSON.stringify({ args: [path, v.id] }) }); log(r.output); refresh(); }
+        catch (e) { log(e.message); restore.disabled = false; }
+      } } });
+      if (i === 0 || v.kind === "removed") restore.disabled = true;
+      list.append(el("li", {}, el("span", { class: "tag " + v.kind, text: v.kind }), el("span", { class: "grow", text: v.title || "(no title)" }), el("code", { text: v.short }), restore));
+    });
+  } catch (e) { list.replaceChildren(el("li", { text: e.message })); }
+}
+if (fileParam) fileHistory(fileParam);
+</script>
+</body>
+</html>
