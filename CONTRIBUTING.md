@@ -10,7 +10,7 @@ Please report security problems privately, as described in [SECURITY.md](SECURIT
 
 ## Contributing code
 
-Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email {{EMAIL}} and tell us what you have in mind. We can then talk about how to work together.
+Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email akim.kern@gmail.com and tell what you have in mind. We can then talk about how to work together.
 
 Please do not paste code into issues. Describe the problem or idea instead.
 
