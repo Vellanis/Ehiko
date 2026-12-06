@@ -61,7 +61,12 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       EHIKO_RELEASE_PUBKEY: ${{ secrets.EHIKO_RELEASE_PUBKEY }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -125,9 +130,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - uses: actions/checkout@v4
-        with:
-          path: src
+      - name: Check out into src
+        shell: bash
+        run: |
+          mkdir -p src && cd src
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Checksums and install scripts
         working-directory: dist
         run: |
