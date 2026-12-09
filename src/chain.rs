@@ -124,6 +124,7 @@ pub enum GovOp {
     SetGovernance { group: String },
     MoveHost { pubkey: [u8; 32], address: String },
     SetOrdering { consensus: bool },
+    SetBackupHosts { hosts: Vec<([u8; 32], String)>, after_secs: u32 },
 }
 
 impl GovOp {
@@ -158,6 +159,13 @@ impl GovOp {
             GovOp::SetOrdering { consensus } => {
                 e.u8(8).u8(*consensus as u8);
             }
+            GovOp::SetBackupHosts { hosts, after_secs } => {
+                e.u8(9).u32(hosts.len() as u32);
+                for (k, a) in hosts {
+                    e.raw(k).str(a);
+                }
+                e.u32(*after_secs);
+            }
         }
         e.finish()
     }
@@ -172,6 +180,17 @@ impl GovOp {
             6 => GovOp::SetGovernance { group: d.str()? },
             7 => GovOp::MoveHost { pubkey: d.arr32()?, address: d.str()? },
             8 => GovOp::SetOrdering { consensus: d.u8()? != 0 },
+            9 => {
+                let n = d.u32()? as usize;
+                if n > 5 {
+                    bail!("too many backup hosts");
+                }
+                let mut hosts = Vec::with_capacity(n);
+                for _ in 0..n {
+                    hosts.push((d.arr32()?, d.str()?));
+                }
+                GovOp::SetBackupHosts { hosts, after_secs: d.u32()? }
+            }
             k => bail!("unknown governance op {k}"),
         })
     }
@@ -190,7 +209,25 @@ impl GovOp {
             GovOp::SetGovernance { group } => format!("team changes are decided by {}", group_label(group)),
             GovOp::MoveHost { pubkey, address } => format!("move hosting to {address} (key {})", &hex(pubkey)[..16]),
             GovOp::SetOrdering { consensus } => if *consensus { "validators agree on every block (the host only steps in as a fallback)".into() } else { "the host orders blocks on its own".into() },
+            GovOp::SetBackupHosts { hosts, after_secs } => {
+                if hosts.is_empty() {
+                    "no backup hosts".into()
+                } else {
+                    format!("backup hosts {} take over after the host is offline for {}", hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), describe_wait(*after_secs))
+                }
+            }
         }
+    }
+}
+
+pub fn describe_wait(secs: u32) -> String {
+    let unit = |n: u32, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+    if secs % 3600 == 0 {
+        unit(secs / 3600, "hour")
+    } else if secs % 60 == 0 {
+        unit(secs / 60, "minute")
+    } else {
+        unit(secs, "second")
     }
 }
 
@@ -225,6 +262,7 @@ pub enum SignedBody {
     UnmaskRequest { sealed: Vec<u8> },
     PartialDecrypt { request: Hash, index: u32, d: Point, proof: Dleq },
     ValidatorAddress { address: String, node_key: [u8; 32] },
+    KemKey { ek: Vec<u8> },
 }
 
 #[derive(Clone, Debug)]
@@ -265,6 +303,9 @@ impl SignedEntry {
             SignedBody::ValidatorAddress { address, node_key } => {
                 e.u8(5).str(address).raw(node_key);
             }
+            SignedBody::KemKey { ek } => {
+                e.u8(6).bytes(ek);
+            }
         }
         e.finish()
     }
@@ -303,6 +344,7 @@ impl SignedEntry {
                 proof: Dleq { c: get_scalar(d)?, z: get_scalar(d)? },
             },
             5 => SignedBody::ValidatorAddress { address: d.str()?, node_key: d.arr32()? },
+            6 => SignedBody::KemKey { ek: d.bytes()? },
             k => bail!("unknown signed body {k}"),
         })
     }
@@ -581,6 +623,9 @@ pub struct OrgState {
     pub prev_delegations: BTreeMap<[u8; 32], String>,
     pub epoch_start: u64,
     pub validators: BTreeMap<String, (String, [u8; 32])>,
+    pub kem: BTreeMap<[u8; 32], Vec<u8>>,
+    pub backup_hosts: Vec<([u8; 32], String)>,
+    pub backup_after_secs: u32,
 }
 
 pub const EVERYONE: &str = "everyone";
@@ -823,6 +868,18 @@ impl OrgState {
                 if !s.verify() {
                     bail!("bad signature");
                 }
+                if let SignedBody::KemKey { ek } = &s.body {
+                    if ek.len() != crate::crypto::mlkem::EK_LEN {
+                        bail!("bad quantum-resistant key");
+                    }
+                    if self.account_of(&s.signer).is_none() && !self.pending.values().any(|k| k == &s.signer) {
+                        bail!("signer is not a member or a pending member");
+                    }
+                    if self.kem.contains_key(&s.signer) {
+                        bail!("this key is already published");
+                    }
+                    return Ok(());
+                }
                 let who = self.account_of(&s.signer).ok_or_else(|| err!("signer is not a member"))?.to_string();
                 match &s.body {
                     SignedBody::KeyGrant { .. } => {
@@ -855,6 +912,7 @@ impl OrgState {
                             bail!("bad validator address");
                         }
                     }
+                    SignedBody::KemKey { .. } => {}
                 }
             }
         }
@@ -918,6 +976,19 @@ impl OrgState {
                     bail!("bad host address");
                 }
             }
+            GovOp::SetBackupHosts { hosts, after_secs } => {
+                if hosts.len() > 5 {
+                    bail!("a team can name up to five backup hosts");
+                }
+                if *after_secs == 0 || *after_secs > 7 * 24 * 3600 {
+                    bail!("the wait before a backup takes over must be between 1 second and 7 days");
+                }
+                for (k, a) in hosts {
+                    if Point::decompress(k).is_none() || a.trim().is_empty() || a.len() > 200 {
+                        bail!("bad backup host");
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -960,6 +1031,9 @@ impl OrgState {
                     self.delegations.insert(dl.proof.tag_id(0), dl.to.clone());
                 }
                 Entry::Signed(s) => {
+                    if let SignedBody::KemKey { ek } = &s.body {
+                        self.kem.entry(s.signer).or_insert_with(|| ek.clone());
+                    }
                     if let SignedBody::ValidatorAddress { address, node_key } = &s.body {
                         if let Some(who) = self.account_of(&s.signer).map(|x| x.to_string()) {
                             self.validators.insert(who, (address.clone(), *node_key));
@@ -1030,6 +1104,10 @@ impl OrgState {
                 self.host_address = address.clone();
             }
             GovOp::SetOrdering { consensus } => self.consensus = *consensus,
+            GovOp::SetBackupHosts { hosts, after_secs } => {
+                self.backup_hosts = hosts.clone();
+                self.backup_after_secs = *after_secs;
+            }
         }
         self.applied_ops.push((height, op));
         self.epoch += 1;

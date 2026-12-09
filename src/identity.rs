@@ -34,6 +34,24 @@ impl Identity {
     pub fn sign(&self, msg: &[u8]) -> [u8; 64] {
         self.key.sign(msg)
     }
+
+    fn kem_seed(&self) -> [u8; 64] {
+        let seed = self.key.seed();
+        let a = crate::crypto::blake3::derive_key("ehiko 2026 ml-kem seed d", &seed);
+        let b = crate::crypto::blake3::derive_key("ehiko 2026 ml-kem seed z", &seed);
+        let mut out = [0u8; 64];
+        out[..32].copy_from_slice(&a);
+        out[32..].copy_from_slice(&b);
+        out
+    }
+
+    pub fn kem_public(&self) -> Vec<u8> {
+        crate::crypto::mlkem::keygen_from_seed(&self.kem_seed()).0
+    }
+
+    pub fn kem_secret(&self) -> Vec<u8> {
+        crate::crypto::mlkem::keygen_from_seed(&self.kem_seed()).1
+    }
 }
 
 pub fn home() -> PathBuf {

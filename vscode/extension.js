@@ -1091,7 +1091,8 @@ function activate(context) {
       env = { EHIKO_ACCOUNT: name, EHIKO_PASSWORD: pw };
     }
     const r = await act(p, ["invite"], "Making an invite code", { env, location: vscode.ProgressLocation.Notification, quiet: true });
-    if (r.ok) showCode(r.out);
+    if (!r.ok) return;
+    showCode(r.out);
   });
   cmd("ehiko.startHere", async () => {
     const where = folderForNew();

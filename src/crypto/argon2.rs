@@ -170,7 +170,7 @@ pub struct Params {
 
 impl Params {
     pub fn login() -> Params {
-        Params { t_cost: 3, m_kib: 64 * 1024, lanes: 1 }
+        Params { t_cost: 3, m_kib: 256 * 1024, lanes: 1 }
     }
 }
 

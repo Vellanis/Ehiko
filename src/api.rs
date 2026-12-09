@@ -36,6 +36,9 @@ pub fn state(r: &mut Repo, contact_host: bool) -> Result<String> {
         None => "null".to_string(),
         Some(rem) => {
             let online = !contact_host || client::fetch(r, &rem).is_ok();
+            if contact_host && !online {
+                let _ = client::maybe_failover(r, &rem);
+            }
             let v = client::replay(r)?;
             let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).unwrap_or_default();
             let decider = !me.is_empty() && v.org.in_group(&me, &v.org.gov_group());

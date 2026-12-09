@@ -8,7 +8,7 @@ Releases are built from a tagged commit, code-signed per platform, and covered b
    `ehiko release keygen --out ehiko-release.key`
    Keep the key file offline (hardware-backed storage or an encrypted vault, with a backup). Record the public key it prints.
 2. Put the public key in the CI secret `EHIKO_RELEASE_PUBKEY`. Release builds embed it, and those builds only upgrade to manifests signed by the matching private key.
-3. Get platform signing identities: a Windows code-signing certificate (Authenticode), and an Apple Developer ID with notarization credentials.
+3. Optional: get platform signing identities, a Windows code-signing certificate (Authenticode) and an Apple Developer ID with notarization credentials. Without them, releases still work, but Windows SmartScreen and macOS Gatekeeper warn people the first time they open the program.
 4. Turn on private vulnerability reporting in the repository settings (Settings → Code security → Private vulnerability reporting), because `SECURITY.md` points reporters there.
 
 ## Each release
@@ -16,7 +16,7 @@ Releases are built from a tagged commit, code-signed per platform, and covered b
 1. Check the release checklist below.
 2. Bump `version` in `Cargo.toml` and `vscode/package.json`, commit, tag `vX.Y.Z`.
 3. Build: pushing the tag runs `.github/workflows/release.yml`, which builds each platform with the release public key embedded and creates a **draft** GitHub release with the binaries, install scripts and `SHA256SUMS`. (To build locally instead: `EHIKO_RELEASE_PUBKEY=... packaging/build-release.sh`.)
-4. Code-sign: `packaging/sign-windows.ps1 -Dist dist/X.Y.Z -CertThumbprint ...` and `DIST=dist/X.Y.Z packaging/sign-macos.sh`.
+4. Code-sign, if you have the identities from step 3: `packaging/sign-windows.ps1 -Dist dist/X.Y.Z -CertThumbprint ...` and `DIST=dist/X.Y.Z packaging/sign-macos.sh`.
 5. On the offline machine (or with the key brought in for this step only):
    `EHIKO_RELEASE_KEY_FILE=ehiko-release.key packaging/finalize-release.sh dist/X.Y.Z`
    This writes `SHA256SUMS`, `sbom.cdx.json` and the signed `manifest.txt`.

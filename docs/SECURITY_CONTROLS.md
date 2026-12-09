@@ -11,7 +11,7 @@ Frameworks referenced: NIST SP 800-218 Secure Software Development Framework (SS
 | Control | How ehiko does it | Evidence | Helps with |
 |---|---|---|---|
 | Encryption of data at rest on servers | Content is encrypted on the member's computer before upload; hosts and relays store and carry only ciphertext | `src/crypto`, `src/store`, test `e2e` | ASVS V6, TSC CC6.1, CC6.7 |
-| Encryption in transit | Requests are sealed to the host's key and responses authenticated; relays forward only sealed frames | `src/net.rs`, `src/relay.rs` | ASVS V9, TSC CC6.7 |
+| Encryption in transit | Requests use short-term keys signed by the host's pinned key, combining Edwards25519 and ML-KEM-768, replaced every 10 minutes for forward secrecy; responses are authenticated; relays forward only sealed frames | `src/net.rs`, `src/relay.rs` | ASVS V9, TSC CC6.7 |
 | Server identity | Host keys are pinned on first contact; a changed key is refused | `client::server_key`, `client::pin` | ASVS V9 |
 | Strong authentication | OPAQUE-style password login (designed so the host does not see the password), Argon2id, rate limits per account; identity files protected by the OS | `src/crypto/oprf.rs`, `src/identity.rs`, `src/server.rs` | ASVS V2, TSC CC6.1 |
 | Least privilege and separation of duties | Group-based write and approval rules per path (`ehiko.policy`); team changes need a configurable number of votes; unmasking needs a threshold of auditors | `src/policy.rs`, `src/chain.rs` | ASVS V4, TSC CC6.1, CC6.3 |

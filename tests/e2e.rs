@@ -147,6 +147,9 @@ fn team_end_to_end() {
     c.check("guessing is rate-limited by the server", o.contains("too many"), &o);
     e.run("bob", ".", &["help"]);
 
+    c.section("quantum-resistant team keys");
+    let hybrid = std::fs::read_dir(e.path("srv/blocks")).unwrap().filter_map(|f| f.ok()).any(|f| std::fs::read(f.path()).map(|b| b.windows(4).any(|w| w == b"EHQ1")).unwrap_or(false));
+    c.check("team keys are shared with quantum-resistant protection", hybrid, "no hybrid key grant found in the blocks");
     c.section("cover traffic hides timing and size");
     let cov = e.spawn("bob", "bob-proj", &["cover", "--every", "1s"], "cover.log");
     std::thread::sleep(std::time::Duration::from_millis(1500));

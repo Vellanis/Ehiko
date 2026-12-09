@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4b47c4?style=flat-square" alt="License: AGPL-3.0"></a>
 </p>
 
-Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes without names. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko).
+Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes without names. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko). The website is [ehiko.org](https://ehiko.org).
 
 ## What it's for
 
@@ -58,6 +58,8 @@ Your change is encrypted on your computer. The host stores it in encrypted form.
 The host stores your files, file and folder names, save messages, comments and votes in encrypted form, and it does not learn which member did what. While VS Code is open, the extension sends small encrypted messages on a fixed clock, and your actions take their place. Large saves go out in equal pieces. This hides when you work and how big your saves are, at the cost of speed: a shared change can take around 5 minutes to arrive.
 
 The host can still see when your editor is open, your network address unless you use a relay, the time of team changes such as joins and votes, and the total size of the history. The [limitations](docs/LIMITATIONS.md) page lists the rest.
+
+The team keys and all connections also use ML-KEM, a method designed to resist future quantum computers, and connection keys are replaced every few minutes. If the host goes offline, the team can let validators carry on, or let a backup host it chose take over on its own.
 
 ## Get started
 

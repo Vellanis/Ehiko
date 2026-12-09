@@ -6,7 +6,7 @@ use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAGIC: &[u8; 4] = b"EHC6";
+const MAGIC: &[u8; 4] = b"EHC7";
 
 pub struct Checkpoint {
     pub height: u64,
@@ -160,6 +160,15 @@ pub fn encode_org(e: &mut Enc, o: &OrgState) {
     for (a, (addr, k)) in &o.validators {
         e.str(a).str(addr).raw(k);
     }
+    e.u32(o.kem.len() as u32);
+    for (k, ek) in &o.kem {
+        e.raw(k).bytes(ek);
+    }
+    e.u32(o.backup_hosts.len() as u32);
+    for (k, a) in &o.backup_hosts {
+        e.raw(k).str(a);
+    }
+    e.u32(o.backup_after_secs);
 }
 
 fn get_op(d: &mut Dec) -> Result<GovOp> {
@@ -231,6 +240,15 @@ pub fn decode_org(d: &mut Dec) -> Result<OrgState> {
         let k = d.arr32()?;
         o.validators.insert(a, (addr, k));
     }
+    for _ in 0..d.u32()? {
+        let k = d.arr32()?;
+        o.kem.insert(k, d.bytes()?);
+    }
+    for _ in 0..d.u32()? {
+        let k = d.arr32()?;
+        o.backup_hosts.push((k, d.str()?));
+    }
+    o.backup_after_secs = d.u32()?;
     Ok(o)
 }
 
@@ -279,6 +297,10 @@ fn encode_view(e: &mut Enc, v: &View) {
     set32(e, v.known_objects.iter());
     e.u32(v.granted.len() as u32);
     for (k, ep) in &v.granted {
+        e.raw(k).u32(*ep);
+    }
+    e.u32(v.hybrid.len() as u32);
+    for (k, ep) in &v.hybrid {
         e.raw(k).u32(*ep);
     }
     e.u64(v.last_rotation_height);
@@ -361,6 +383,10 @@ fn decode_view(d: &mut Dec) -> Result<View> {
     for _ in 0..d.u32()? {
         let k = d.arr32()?;
         v.granted.insert(k, d.u32()?);
+    }
+    for _ in 0..d.u32()? {
+        let k = d.arr32()?;
+        v.hybrid.insert(k, d.u32()?);
     }
     v.last_rotation_height = d.u64()?;
     v.max_key_epoch = get_opt_u32(d)?;

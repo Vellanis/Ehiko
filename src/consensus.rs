@@ -162,6 +162,7 @@ pub struct Node {
     mempool: Mutex<Vec<(Vec<u8>, Instant)>>,
     me: SigningKey,
     node_key: SigningKey,
+    sessions: net::Sessions,
     host: Option<String>,
     base_ms: u64,
     tx: Mutex<Sender<ConsMsg>>,
@@ -262,14 +263,10 @@ impl Node {
     fn handle_frame(&self, frame: &[u8]) -> Result<Vec<u8>> {
         match frame.first() {
             Some(0) => Ok(net::hello_reply(&self.node_key.public, &self.org)),
-            Some(1) => {
-                let (req, rk) = net::open_request(&self.node_key.scalar(), &frame[1..])?;
-                let resp = match self.handle(req) {
-                    Ok(r) => r,
-                    Err(e) => Resp::Err(e.0),
-                };
-                Ok(net::seal_response(&rk, &resp))
-            }
+            Some(1) => self.sessions.serve(&self.node_key, &frame[1..], |req| match self.handle(req) {
+                Ok(r) => r,
+                Err(e) => Resp::Err(e.0),
+            }),
             _ => bail!("bad frame"),
         }
     }
@@ -624,7 +621,7 @@ pub fn run_validator(me: SigningKey, o: ValidatorOptions) -> Result<()> {
     let chain = Chain::open(&o.data.join("blocks"))?;
     let nk = node_key(&o.data)?;
     let (tx, rx) = channel();
-    let node = Arc::new(Node { chain: Mutex::new(chain), mempool: Mutex::new(Vec::new()), me, node_key: nk, host: o.host.clone(), base_ms: o.base_ms, tx: Mutex::new(tx), org: o.org.clone() });
+    let node = Arc::new(Node { chain: Mutex::new(chain), mempool: Mutex::new(Vec::new()), me, node_key: nk, sessions: net::Sessions::default(), host: o.host.clone(), base_ms: o.base_ms, tx: Mutex::new(tx), org: o.org.clone() });
     let l = TcpListener::bind(&o.listen).map_err(|e| err!("can't listen on {}: {e}", o.listen))?;
     {
         let n = node.clone();

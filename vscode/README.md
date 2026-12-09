@@ -48,12 +48,14 @@ The host stores your files, file names, save messages, comments and votes in enc
 
 The host can still see when your editor is open, your network address, the time of team changes such as joins and votes, and the total size of the history. The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page lists the rest.
 
+The team keys and all connections also use ML-KEM, a method designed to resist future quantum computers, and connection keys are replaced every few minutes. If the host goes offline, the team can let validators carry on, or let a backup host it chose take over on its own.
+
 ## Get started
 
-Ehiko has no downloads yet, so you build the program from its source code. The [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows how. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and send them the code.
+Ehiko has no downloads yet, so you build the program from its source code. The [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows how. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate**. You can copy a code, or let Ehiko open your email app with a ready invite.
 
 ## Learn more
 
-The source code and all the documentation are in the [original Ehiko repository](https://github.com/Vellanis/Ehiko). If you find a bug or have an idea, please open an [issue](https://github.com/Vellanis/Ehiko/issues). Ehiko and this extension are free software under the [GNU Affero General Public License, version 3](https://github.com/Vellanis/Ehiko/blob/main/LICENSE).
+The website is [ehiko.org](https://ehiko.org). The source code and all the documentation are in the [original Ehiko repository](https://github.com/Vellanis/Ehiko). If you find a bug or have an idea, please open an [issue](https://github.com/Vellanis/Ehiko/issues). Ehiko and this extension are free software under the [GNU Affero General Public License, version 3](https://github.com/Vellanis/Ehiko/blob/main/LICENSE).
 
 > **Ehiko is experimental and has not been audited.** The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page explains where its protection currently ends.

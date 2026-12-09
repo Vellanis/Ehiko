@@ -43,6 +43,12 @@ pub fn bytes32() -> [u8; 32] {
     b
 }
 
+pub fn bytes64() -> [u8; 64] {
+    let mut b = [0u8; 64];
+    fill(&mut b);
+    b
+}
+
 pub fn bytes24() -> [u8; 24] {
     let mut b = [0u8; 24];
     fill(&mut b);

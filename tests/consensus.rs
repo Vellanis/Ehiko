@@ -59,7 +59,7 @@ fn validators_agree_fall_back_and_recover() {
     let mut c = Checks::new();
     e.extra.push(("EHIKO_JOIN_WAIT".into(), "60".into()));
     let h = format!("127.0.0.1:{}", free_port());
-    e.spawn_listener("srv", &["host", "--data", "hostdata", "--listen", &h, "--block-ms", "150"], &h, "host.log");
+    let host = e.spawn_listener("srv", &["host", "--data", "hostdata", "--listen", &h, "--block-ms", "150"], &h, "host.log");
     let inv = invite_from(&e, "host.log");
 
     c.section("a team of four, each running a validator");
@@ -135,6 +135,13 @@ fn validators_agree_fall_back_and_recover() {
     c.check("work continues", o.contains("proposed"), &o);
     let b = wait_proposal(&e, "Alice one");
     c.check("blocks are agreed by validators again", matches!(b.as_ref().map(|b| &b.cert), Some(Cert::Commit { .. })), &format!("{:?}", b.map(|b| b.cert)));
+
+    c.section("host off: validators carry on");
+    e.kill(host);
+    let o = propose(&e, "bob", "b4.txt", "Bob four");
+    c.check("a proposal goes straight to the validators while the host is off", o.contains("proposed"), &o);
+    let b = wait_proposal(&e, "Bob four");
+    c.check("the validators agree on its block without the host", matches!(b.as_ref().map(|b| &b.cert), Some(Cert::Commit { .. })), &format!("{:?}\n{}", b.map(|b| b.cert), e.read("bob-val.log")));
 
     c.section("forged certificates");
     let chain = blocks(&e, "alice");

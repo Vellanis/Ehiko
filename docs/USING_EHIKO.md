@@ -113,6 +113,8 @@ The host stores data in encrypted form, and it does not decide what is allowed. 
 
 If the host disappears or the team wants to move, another member runs `ehiko host` and the members who decide team changes run `ehiko vote-host` with the new host's invite. Once enough votes arrive, members follow the new host. The old host's permission is not needed.
 
+To make this happen on its own, a member who can host runs `ehiko host`, and the team names that computer as a backup with `ehiko settings backup-hosts INVITE --after 10m`. If the host is then offline for ten minutes, members' computers vote for the backup by themselves.
+
 A team can also let several members agree on each change together, so that no single computer puts changes in order. This is described in [How Ehiko works](HOW_IT_WORKS.md#agreeing-without-a-single-host).
 
 ## Teammates on other networks

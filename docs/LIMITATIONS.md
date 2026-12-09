@@ -8,6 +8,10 @@ Ehiko is an early prototype. Its cryptography is written from the published spec
 
 The validator mode is the newest part and needs review most of all. It is tested against crashed validators, fallbacks and forged certificates, but not yet against a validator that misbehaves on purpose on a real network, and it has not been checked against a formal model.
 
+## Quantum computers
+
+ML-KEM protects the team keys and the connections, but not the anonymity proofs or the signatures. A large quantum computer could someday link recorded anonymous proofs to the members who made them, and forge signatures. History written before all members published an ML-KEM key stays protected only by elliptic-curve encryption. ML-KEM in Ehiko matches OpenSSL's results, but like the rest of the cryptography, it has not been audited.
+
 ## What anonymity does not hide
 
 - Anonymity is weak in small teams. In a team of three, an anonymous approval narrows things down a lot. It works better with about twenty members or more.
@@ -19,6 +23,8 @@ The validator mode is the newest part and needs review most of all. It is tested
 - The host sees each member's network address unless the team uses a relay. It also sees how much encrypted data the team stores in total.
 - The extension checks the host on a fixed timer. Commands you run in the terminal contact the host when you run them, unless cover traffic queues them.
 - Peers in the peer network see each other's IP addresses.
+- When the team uses validators, they see the network address your changes come from, unless you use a relay.
+- A host that only some members can't reach can still be voted out by backup votes, if enough of those members vote.
 
 ## Cover traffic is slower
 

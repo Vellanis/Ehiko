@@ -36,6 +36,7 @@ struct Inner {
 pub struct Server {
     source_alive: std::sync::atomic::AtomicBool,
     key: SigningKey,
+    sessions: net::Sessions,
     dir: PathBuf,
     org: String,
     inner: Mutex<Inner>,
@@ -84,6 +85,7 @@ impl Server {
         let s = Server {
             source_alive: std::sync::atomic::AtomicBool::new(false),
             key,
+            sessions: net::Sessions::default(),
             dir: dir.to_path_buf(),
             org: org.trim().to_string(),
             inner: Mutex::new(Inner {
@@ -239,10 +241,6 @@ impl Server {
         let ids: HashSet<Vec<u8>> = b.entries.iter().cloned().collect();
         g.pending.retain(|e| !ids.contains(e));
         Ok(true)
-    }
-
-    fn secret(&self) -> Scalar {
-        self.key.scalar()
     }
 
     fn accounts_key(&self) -> [u8; 32] {
@@ -594,10 +592,7 @@ impl Server {
     pub fn handle_frame(&self, frame: &[u8]) -> Result<Vec<u8>> {
         match frame.first() {
             Some(0) => Ok(net::hello_reply(&self.public(), &self.org)),
-            Some(1) => {
-                let (req, rk) = net::open_request(&self.secret(), &frame[1..])?;
-                Ok(net::seal_response(&rk, &self.handle(req)))
-            }
+            Some(1) => self.sessions.serve(&self.key, &frame[1..], |req| self.handle(req)),
             _ => bail!("bad frame"),
         }
     }

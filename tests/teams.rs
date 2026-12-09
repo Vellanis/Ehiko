@@ -119,7 +119,7 @@ fn simple_teams_moving_hosts_and_git() {
 
     c.section("moving the host without the old host's help");
     let a2 = format!("127.0.0.1:{}", free_port());
-    e.spawn("bob", "bob-proj", &["host", "--listen", &a2, "--block-ms", "200"], "host2.log");
+    let host2 = e.spawn("bob", "bob-proj", &["host", "--listen", &a2, "--block-ms", "200"], "host2.log");
     wait_listening(&a2);
     let inv2 = invite_from(&e, "host2.log");
     let log2 = e.read("host2.log");
@@ -142,8 +142,38 @@ fn simple_teams_moving_hosts_and_git() {
     c.check("work continues on the new host", o.contains("proposed"), &o);
     let o = e.run("alice", "proj", &["review"]);
     c.check("everyone sees it there", o.contains("Carol was here"), &o);
+
     let o = e.run("alice", "proj", &["password"]);
     c.check("password can be set on the new host", o.contains("password set"), &o);
+
+    c.section("backup hosts take over on their own");
+    let a3 = format!("127.0.0.1:{}", free_port());
+    e.spawn("carol", "carol-proj", &["host", "--listen", &a3, "--block-ms", "200"], "host3.log");
+    wait_listening(&a3);
+    let inv3 = invite_from(&e, "host3.log");
+    e.run("alice", "proj", &["settings", "backup-hosts", &inv3, "--after", "2s"]);
+    let o = e.run("bob", "bob-proj", &["settings", "backup-hosts", &inv3, "--after", "2s"]);
+    c.check("the team names a backup host", o.contains("done: backup hosts"), &o);
+    let o = e.run("carol", "carol-proj", &["settings"]);
+    c.check("settings show the backup host", o.contains("backup-hosts") && o.contains("after 2 seconds"), &o);
+    for (u, d) in [("alice", "proj"), ("bob", "bob-proj"), ("carol", "carol-proj")] {
+        e.run(u, d, &["update"]);
+    }
+    e.kill(host2);
+    std::thread::sleep(Duration::from_millis(500));
+    let mut oa = e.run("alice", "proj", &["update"]);
+    let mut ob = e.run("bob", "bob-proj", &["update"]);
+    std::thread::sleep(Duration::from_millis(2500));
+    oa.push_str(&e.run("alice", "proj", &["update"]));
+    ob.push_str(&e.run("bob", "bob-proj", &["update"]));
+    let voted = "voted to move hosting to the backup host";
+    c.check("members vote for the backup once the host has been offline long enough", oa.contains(voted) && ob.contains(voted), &format!("{oa}\n{ob}"));
+    let moved = oa.contains("hosting moved") || wait_for(&e, "alice", "proj", &["update"], "hosting moved").contains("hosting moved");
+    c.check("the backup takes over without anyone running vote-host", moved, &oa);
+    e.write("proj/after-backup.txt", "still going\n");
+    e.run("alice", "proj", &["record", "After the backup took over"]);
+    let o = e.run("alice", "proj", &["propose"]);
+    c.check("work continues on the backup host", o.contains("proposed"), &o);
 
     c.section("git import and export");
     let g = e.path("gitrepo");

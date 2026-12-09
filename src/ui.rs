@@ -46,7 +46,7 @@ pub fn run(a: &Args) -> Result<()> {
     Ok(())
 }
 
-fn open_browser(url: &str) {
+pub fn open_external(url: &str) -> bool {
     crate::util::private_std_handles();
     let r = if cfg!(windows) {
         Command::new("rundll32").stdin(Stdio::null()).args(["url.dll,FileProtocolHandler", url]).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
@@ -55,7 +55,11 @@ fn open_browser(url: &str) {
     } else {
         Command::new("xdg-open").arg(url).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
     };
-    if r.is_err() {
+    r.is_ok()
+}
+
+fn open_browser(url: &str) {
+    if !open_external(url) {
         println!("(couldn't open a browser by itself — copy the link above into one)");
     }
 }

@@ -404,6 +404,7 @@ const TEAM_SETTINGS: &[(&str, &str)] = &[
     ("unmask-needs", "how many auditors must agree"),
     ("host", "which computer orders the team's messages (HOST:PORT/KEY)"),
     ("ordering", "host: the host orders blocks · validators: vote holders agree, host is the fallback"),
+    ("backup-hosts", "computers that take over if the host stays offline (HOST:PORT/KEY,…  --after 10m)"),
 ];
 
 pub fn settings(a: &Args) -> Result<()> {
@@ -414,7 +415,7 @@ pub fn settings(a: &Args) -> Result<()> {
         let auditors = v.org.audit_round().map(|x| (x.accounts.join(", "), x.threshold)).unwrap_or(("(not set up)".into(), 0));
         println!("team settings — changing one takes {} from {}", plural(v.org.admin_threshold as usize, "vote"), group_label(&v.org.gov_group()));
         let host = if v.org.host == rem.server_pub { rem.server.clone() } else { v.org.host_address.clone() };
-        let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host}  (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }];
+        let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host}  (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }, if v.org.backup_hosts.is_empty() { "none".into() } else { format!("{} after {}", v.org.backup_hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), crate::chain::describe_wait(v.org.backup_after_secs)) }];
         for ((k, help), val) in TEAM_SETTINGS.iter().zip(vals.iter()) {
             println!("  {k:<14} {val:<28} {help}");
         }
@@ -472,6 +473,20 @@ pub fn settings(a: &Args) -> Result<()> {
             "host" => GovOp::SetOrdering { consensus: false },
             other => bail!("ordering is either host or validators, not '{other}'"),
         },
+        "backup-hosts" => {
+            let after = match a.get("--after") {
+                Some(t) => client::parse_every(t)? as u32,
+                None => 600,
+            };
+            let mut hosts = Vec::new();
+            if value != "off" && value != "none" {
+                for inv in value.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    let (addr, key, _) = client::invited_key(inv)?;
+                    hosts.push((key, addr));
+                }
+            }
+            GovOp::SetBackupHosts { hosts, after_secs: after }
+        }
         "unmask-needs" => {
             let accounts = v.org.audit_round().map(|x| x.accounts.clone()).ok_or_else(|| err!("set auditors first"))?;
             GovOp::SetAuditors { accounts, threshold: num()? }

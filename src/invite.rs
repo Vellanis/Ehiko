@@ -82,8 +82,8 @@ pub struct CodeKeys {
 }
 
 pub fn derive(code: &str) -> CodeKeys {
-    let kib = std::env::var("EHIKO_INVITE_KIB").ok().and_then(|v| v.parse().ok()).unwrap_or(16 * 1024);
-    let seed = argon2id(code.as_bytes(), b"ehiko invite code v1", &[], &[], &Params { t_cost: 2, m_kib: kib, lanes: 1 }, 32);
+    let kib = std::env::var("EHIKO_INVITE_KIB").ok().and_then(|v| v.parse().ok()).unwrap_or(64 * 1024);
+    let seed = argon2id(code.as_bytes(), b"ehiko invite code v2", &[], &[], &Params { t_cost: 3, m_kib: kib, lanes: 1 }, 32);
     let mut lookup = [0u8; 16];
     lookup.copy_from_slice(&blake3::derive_key("ehiko invite lookup v1", &seed)[..16]);
     CodeKeys { lookup, key: blake3::derive_key("ehiko invite key v1", &seed), owner: blake3::derive_key("ehiko invite owner v1", &seed) }

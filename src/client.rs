@@ -171,6 +171,10 @@ pub fn register(server: &str, account: &str, password: &[u8]) -> Result<(Identit
     identity::save(&id)?;
     let founder = wait_for(&ep, |org| org.members.contains_key(account) || org.pending.contains_key(account))?;
     let is_founder = founder.members.contains_key(account);
+    if !founder.kem.contains_key(&id.public()) {
+        let e = Entry::Signed(SignedEntry::create(&id.key, SignedBody::KemKey { ek: id.kem_public() })).encode();
+        let _ = submit_raw(&ep, e);
+    }
     Ok((id, org, is_founder))
 }
 
@@ -290,35 +294,98 @@ fn fetch_all(ep: &Endpoint, mut from: u64, prev: &Hash, host: Option<[u8; 32]>) 
     }
 }
 
+fn host_down_path(r: &Repo) -> PathBuf {
+    r.dot.join("host-down-since")
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn maybe_failover(r: &mut Repo, rem: &Remote) -> Result<Option<String>> {
+    let Some(since) = fs::read_to_string(host_down_path(r)).ok().and_then(|s| s.trim().parse::<u64>().ok()) else { return Ok(None) };
+    let v = replay(r)?;
+    if v.org.backup_hosts.is_empty() || now_secs().saturating_sub(since) < v.org.backup_after_secs as u64 {
+        return Ok(None);
+    }
+    let me = r.id.point();
+    if !v.org.gov_ring().iter().any(|p| p.eq(&me)) {
+        return Ok(None);
+    }
+    let voted = fs::read_to_string(r.dot.join("backup-vote")).unwrap_or_default();
+    for (key, addr) in &v.org.backup_hosts {
+        if *key == v.org.host || voted.trim() == hex(key) {
+            continue;
+        }
+        match hello(addr) {
+            Ok((k, _)) if k == *key => {}
+            _ => continue,
+        }
+        let cand = Remote { server: addr.clone(), relay: None, server_pub: *key, candidate: None };
+        let e = gov_entry(r, &v, GovOp::MoveHost { pubkey: *key, address: addr.clone() })?;
+        if submit_raw(&cand.endpoint(), e).is_err() {
+            continue;
+        }
+        fs::write(r.dot.join("backup-vote"), hex(key))?;
+        let mut moved = rem.clone();
+        moved.candidate = Some(crate::server::invite_line(addr, key));
+        save_remote(r, &moved)?;
+        return Ok(Some(addr.clone()));
+    }
+    Ok(None)
+}
+
 pub fn fetch(r: &mut Repo, rem: &Remote) -> Result<usize> {
-    match fetch_from(r, rem) {
-        Ok(n) => Ok(n),
-        Err(e) if unreachable(&e) && stored_height(r) > 0 && !FALLBACK.lock().unwrap().is_empty() => {
-            if let Some(addrs) = host_via_peers(rem) {
-                let moved = Remote { server: addrs, ..rem.clone() };
-                save_remote(r, &moved)?;
-                return fetch_from(r, &moved);
-            }
-            let peers = FALLBACK.lock().unwrap().clone();
-            let mut last = e;
-            for (a, k) in peers {
-                match fetch_from(r, &Remote { server: a, relay: None, server_pub: k, candidate: None }) {
-                    Ok(n) => return Ok(n),
-                    Err(x) => last = x,
+    let first = fetch_from(r, rem);
+    match &first {
+        Ok(_) => {
+            let _ = fs::remove_file(host_down_path(r));
+        }
+        Err(e) if unreachable(e) && !host_down_path(r).exists() => {
+            let _ = fs::write(host_down_path(r), now_secs().to_string());
+        }
+        _ => {}
+    }
+    let e = match first {
+        Ok(n) => return Ok(n),
+        Err(e) => e,
+    };
+    if let Some(c) = rem.candidate.clone() {
+        if let Ok((addr, prefix)) = parse_invite(&c) {
+            if let Ok((k, _)) = hello(&addr) {
+                if hex(&k).starts_with(&prefix) {
+                    if let Ok(n) = fetch_from(r, &Remote { server: addr, relay: None, server_pub: k, candidate: None }) {
+                        return Ok(n);
+                    }
                 }
             }
-            Err(last)
-        }
-        Err(e) => {
-            let Some(c) = rem.candidate.clone() else { return Err(e) };
-            let (addr, prefix) = parse_invite(&c)?;
-            let (k, _) = hello(&addr).map_err(|_| e.clone())?;
-            if !hex(&k).starts_with(&prefix) {
-                return Err(e);
-            }
-            fetch_from(r, &Remote { server: addr, relay: None, server_pub: k, candidate: None })
         }
     }
+    if !unreachable(&e) || stored_height(r) == 0 {
+        return Err(e);
+    }
+    if let Ok(v) = replay(r) {
+        note_validators(&v.org);
+    }
+    if FALLBACK.lock().unwrap().is_empty() {
+        return Err(e);
+    }
+    if let Some(addrs) = host_via_peers(rem) {
+        if addrs != rem.server {
+            let moved = Remote { server: addrs, ..rem.clone() };
+            if let Ok(n) = fetch_from(r, &moved) {
+                save_remote(r, &moved)?;
+                return Ok(n);
+            }
+        }
+    }
+    let peers = FALLBACK.lock().unwrap().clone();
+    for (a, k) in peers {
+        if let Ok(n) = fetch_from(r, &Remote { server: a, relay: None, server_pub: k, candidate: None }) {
+            return Ok(n);
+        }
+    }
+    Err(e)
 }
 
 fn fetch_from(r: &mut Repo, rem: &Remote) -> Result<usize> {
@@ -422,6 +489,7 @@ pub struct View {
     pub last_rotation_height: u64,
     pub max_key_epoch: Option<u32>,
     pub any_grant: bool,
+    pub hybrid: HashMap<[u8; 32], u32>,
     pub anon: HashMap<Hash, AnonRec>,
     pub unmasks: Vec<UnmaskRec>,
     pub partials: HashMap<Hash, BTreeMap<u32, Point>>,
@@ -646,6 +714,7 @@ pub fn replay_from_scratch(r: &mut Repo) -> Result<View> {
 fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
     let my_pub = r.id.public();
     let my_secret = r.id.secret();
+    let my_dk = r.id.kem_secret();
     let top = stored_height(r);
     let resumed = if use_checkpoint { load_checkpoint(r, top) } else { None };
     let (mut v, mut chain_keys, mut chunker, start) = match resumed {
@@ -702,8 +771,12 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
                 for (pk, w) in wraps {
                     let g = v.granted.entry(*pk).or_insert(0);
                     *g = (*g).max(*key_epoch);
+                    if seal::is_hybrid(w) {
+                        let hg = v.hybrid.entry(*pk).or_insert(0);
+                        *hg = (*hg).max(*key_epoch);
+                    }
                     if *pk == my_pub {
-                        if let Ok((kb, _)) = seal::open(&my_secret, b"ehiko keygrant", w) {
+                        if let Ok(kb) = seal::open_any(&my_secret, &my_dk, b"ehiko keygrant", w) {
                             if let Ok(k) = Keyring::decode(&kb) {
                                 chunker.get_or_insert(k.chunker_secret);
                                 for e in &k.epochs {
@@ -780,6 +853,7 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
     }
     r.save_keyring()?;
     r.save()?;
+    note_validators(&v.org);
     Ok(v)
 }
 
@@ -892,6 +966,10 @@ fn apply_signed(r: &Repo, v: &mut View, pre: &OrgState, h: u64, eid: Hash, s: &S
         }
         SignedBody::DkgDeal { round, .. } => v.events.push((h, format!("auditor {who} joined key setup for audit round {round}"))),
         SignedBody::ValidatorAddress { address, .. } => v.events.push((h, format!("{who} runs a validator at {address}"))),
+        SignedBody::KemKey { .. } => {
+            let name = pre.pending.iter().find(|(_, k)| **k == s.signer).map(|(a, _)| a.clone()).unwrap_or(who);
+            v.events.push((h, format!("{name} published a quantum-resistant key")));
+        }
         SignedBody::UnmaskRequest { sealed } => {
             let opened = crate::actions::open_team(&r.store.keys, b"ehiko unmask request", sealed).ok().and_then(|b| {
                 let mut d = Dec::new(&b);
@@ -973,8 +1051,54 @@ pub enum Submitted {
     Queued,
 }
 
+static VALIDATOR_EPS: std::sync::Mutex<Vec<Endpoint>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    static CONFIRM_VIA: std::cell::RefCell<Option<Endpoint>> = const { std::cell::RefCell::new(None) };
+}
+
+fn note_validators(org: &OrgState) {
+    let eps: Vec<Endpoint> = if org.in_consensus() {
+        org.validators.values().map(|(addr, key)| Endpoint { server: addr.clone(), relay: None, server_pub: *key }).collect()
+    } else {
+        Vec::new()
+    };
+    let mut fb = FALLBACK.lock().unwrap();
+    for e in &eps {
+        if !fb.iter().any(|(a, k)| *a == e.server && *k == e.server_pub) {
+            fb.push((e.server.clone(), e.server_pub));
+        }
+    }
+    *VALIDATOR_EPS.lock().unwrap() = eps;
+}
+
+fn submit_to_validators(entry: &[u8]) -> Option<(u64, Endpoint)> {
+    let eps = VALIDATOR_EPS.lock().unwrap().clone();
+    if eps.is_empty() {
+        return None;
+    }
+    let handles: Vec<_> = eps
+        .into_iter()
+        .map(|ep| {
+            let e = entry.to_vec();
+            std::thread::spawn(move || match ep.call(&Req::Submit { entry: e }, false) {
+                Ok(Resp::Accepted { height }) => Some((height, ep)),
+                _ => None,
+            })
+        })
+        .collect();
+    handles.into_iter().filter_map(|h| h.join().ok().flatten()).next()
+}
+
 fn submit_raw(ep: &Endpoint, entry: Vec<u8>) -> Result<u64> {
     HANDED_OVER.with(|h| h.set(false));
+    CONFIRM_VIA.with(|c| *c.borrow_mut() = None);
+    if ep.relay.is_none() {
+        if let Some((height, via)) = submit_to_validators(&entry) {
+            CONFIRM_VIA.with(|c| *c.borrow_mut() = Some(via));
+            return Ok(height);
+        }
+    }
     match ep.call(&Req::Submit { entry: entry.clone() }, true) {
         Ok(Resp::Accepted { height }) => Ok(height),
         Ok(_) => bail!("unexpected reply"),
@@ -1083,10 +1207,15 @@ fn wait_height(ep: &Endpoint, h: u64) -> Result<()> {
     }
 }
 
-fn confirm_included(ep: &Endpoint, h: u64, entry: &[u8]) -> Result<()> {
+fn confirm_included(host_ep: &Endpoint, h: u64, entry: &[u8]) -> Result<()> {
     if HANDED_OVER.with(|x| x.get()) {
         bail!("{HANDED_OVER_MSG}");
     }
+    let via = CONFIRM_VIA.with(|c| c.borrow_mut().take());
+    if let Some(vep) = via {
+        return confirm_via_validators(&vep, host_ep, h, entry);
+    }
+    let ep = host_ep;
     wait_height(ep, h)?;
     let start = Instant::now();
     let mut from = h;
@@ -1094,7 +1223,7 @@ fn confirm_included(ep: &Endpoint, h: u64, entry: &[u8]) -> Result<()> {
         let Resp::Blocks(bs) = ep.call(&Req::Blocks { from, max: 50 }, true)? else { bail!("unexpected reply") };
         for raw in &bs {
             let b = Block::decode(raw)?;
-            if matches!(b.cert, Cert::None) && !b.verify_sig(&ep.server_pub) {
+            if matches!(b.cert, Cert::None) && !b.verify_sig(&host_ep.server_pub) {
                 bail!("block {} has an invalid signature", b.height);
             }
             if b.entries.iter().any(|e| e == entry) {
@@ -1109,6 +1238,38 @@ fn confirm_included(ep: &Endpoint, h: u64, entry: &[u8]) -> Result<()> {
             bail!("timed out waiting for the submission to be included");
         }
         std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
+fn found_in(ep: &Endpoint, from: &mut u64, entry: &[u8]) -> bool {
+    let Ok(Resp::Blocks(bs)) = ep.call(&Req::Blocks { from: *from, max: 50 }, false) else { return false };
+    for raw in &bs {
+        let Ok(b) = Block::decode(raw) else { return false };
+        if b.entries.iter().any(|e| e == entry) {
+            return true;
+        }
+        *from = b.height + 1;
+    }
+    false
+}
+
+fn confirm_via_validators(vep: &Endpoint, host_ep: &Endpoint, h: u64, entry: &[u8]) -> Result<()> {
+    let start = Instant::now();
+    let mut from_v = h.saturating_sub(2).max(1);
+    let mut from_h = from_v;
+    let mut asked_host = false;
+    loop {
+        if found_in(vep, &mut from_v, entry) || (asked_host && found_in(host_ep, &mut from_h, entry)) {
+            return Ok(());
+        }
+        if !asked_host && start.elapsed() > Duration::from_secs(8) {
+            asked_host = true;
+            let _ = host_ep.call(&Req::Submit { entry: entry.to_vec() }, true);
+        }
+        if start.elapsed() > Duration::from_secs(90) {
+            bail!("timed out waiting for the submission to be included");
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -1400,8 +1561,21 @@ pub fn follow_host(r: &mut Repo, v: &View) -> Result<Option<String>> {
 pub fn update(r: &mut Repo) -> Result<(View, UpdateReport)> {
     let rem = require_remote(r)?;
     let start = stored_height(r);
-    let n = fetch(r, &rem)?;
+    let fetched = fetch(r, &rem);
+    let failover = maybe_failover(r, &rem).unwrap_or(None);
+    let n = match fetched {
+        Ok(n) => n,
+        Err(e) => {
+            if let Some(addr) = failover {
+                bail!("the team's host has been offline too long, so you voted to move hosting to the backup host {addr}. Run `ehiko update` again in a moment");
+            }
+            return Err(e);
+        }
+    };
     let mut v = replay(r)?;
+    if let Some(addr) = failover {
+        v.events.push((u64::MAX, format!("the team's host has been offline too long, so you voted to move hosting to the backup host {addr}")));
+    }
     if let Some(addr) = follow_host(r, &v)? {
         v.events.push((v.height, format!("hosting moved to {addr} — this project now talks to it (set a relay again with `ehiko settings relay ADDR` if you use one)")));
     }
@@ -1478,8 +1652,24 @@ pub fn delegate(r: &mut Repo, to: &str) -> Result<u64> {
     Ok(h)
 }
 
+fn kem_of(v: &View, pk: &[u8; 32]) -> Vec<u8> {
+    v.org.kem.get(pk).cloned().unwrap_or_default()
+}
+
+pub fn publish_kem_key(rem: &Remote, id: &Identity, org: &OrgState) -> Result<bool> {
+    let me = id.public();
+    if org.kem.contains_key(&me) || (org.account_of(&me).is_none() && !org.pending.values().any(|k| *k == me)) {
+        return Ok(false);
+    }
+    submit_signed(rem, &id.key, SignedBody::KemKey { ek: id.kem_public() })?;
+    Ok(true)
+}
+
 fn do_duties(r: &mut Repo, rem: &Remote, v: &View) -> Result<Vec<String>> {
     let mut done = Vec::new();
+    if publish_kem_key(rem, &r.id, &v.org).unwrap_or(false) {
+        done.push("published your quantum-resistant key".to_string());
+    }
     if (v.org.consensus || !v.org.validators.is_empty()) && v.org.account_of(&r.id.public()).is_some() && where_is_my_vote(r, v).is_none() {
         if let Some(to) = delegation_choice(r, v) {
             let e = delegate_entry(r, v, &to)?;
@@ -1501,10 +1691,26 @@ fn do_duties(r: &mut Repo, rem: &Remote, v: &View) -> Result<Vec<String>> {
             let epoch = k.current().epoch;
             let wraps: Vec<([u8; 32], Vec<u8>)> = v.org.members.values().map(|m| {
                 let pk = Point::decompress(&m.pubkey).unwrap();
-                (m.pubkey, seal::seal(&pk, b"ehiko keygrant", &k.encode()))
+                (m.pubkey, seal::seal_best(&pk, &kem_of(v, &m.pubkey), b"ehiko keygrant", &k.encode()))
             }).collect();
             submit_signed(rem, &r.id.key, SignedBody::KeyGrant { key_epoch: epoch, rotation: true, wraps })?;
             done.push(format!("rotated team keys to epoch {epoch} after a removal (removed members can't read anything new)"));
+            return Ok(done);
+        }
+        let cur_epoch = r.store.keys.current().epoch;
+        let all_have_kem = v.org.members.values().all(|m| v.org.kem.contains_key(&m.pubkey));
+        let classical = v.org.members.values().any(|m| v.granted.get(&m.pubkey) == Some(&cur_epoch) && v.hybrid.get(&m.pubkey).copied().unwrap_or(0) < cur_epoch);
+        let caught_up = !v.any_grant || v.max_key_epoch.map(|m| cur_epoch >= m).unwrap_or(true);
+        if all_have_kem && classical && caught_up {
+            let mut k = r.store.keys.clone();
+            k.add_epoch(crate::crypto::rng::bytes32());
+            let epoch = k.current().epoch;
+            let wraps: Vec<([u8; 32], Vec<u8>)> = v.org.members.values().map(|m| {
+                let pk = Point::decompress(&m.pubkey).unwrap();
+                (m.pubkey, seal::seal_best(&pk, &kem_of(v, &m.pubkey), b"ehiko keygrant", &k.encode()))
+            }).collect();
+            submit_signed(rem, &r.id.key, SignedBody::KeyGrant { key_epoch: epoch, rotation: true, wraps })?;
+            done.push(format!("moved team keys to epoch {epoch} with quantum-resistant protection"));
             return Ok(done);
         }
         let cur = r.store.keys.current().epoch;
@@ -1518,7 +1724,7 @@ fn do_duties(r: &mut Repo, rem: &Remote, v: &View) -> Result<Vec<String>> {
         if !need.is_empty() {
             let wraps = need.iter().map(|(pk, _)| {
                 let p = Point::decompress(pk).unwrap();
-                (*pk, seal::seal(&p, b"ehiko keygrant", &r.store.keys.encode()))
+                (*pk, seal::seal_best(&p, &kem_of(v, pk), b"ehiko keygrant", &r.store.keys.encode()))
             }).collect();
             submit_signed(rem, &r.id.key, SignedBody::KeyGrant { key_epoch: cur, rotation: false, wraps })?;
             done.push(format!("shared team keys with {}", need.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", ")));
@@ -1533,7 +1739,7 @@ fn do_duties(r: &mut Repo, rem: &Remote, v: &View) -> Result<Vec<String>> {
                 for (i, acct) in round.accounts.iter().enumerate() {
                     let pk = v.org.members.get(acct).ok_or_else(|| err!("auditor {acct} missing"))?.pubkey;
                     let p = Point::decompress(&pk).unwrap();
-                    shares.push((i as u32 + 1, seal::seal(&p, &dkg_aad(round.round, i as u32 + 1), &deal.shares[i].to_bytes())));
+                    shares.push((i as u32 + 1, seal::seal_best(&p, &kem_of(v, &pk), &dkg_aad(round.round, i as u32 + 1), &deal.shares[i].to_bytes())));
                 }
                 submit_signed(rem, &r.id.key, SignedBody::DkgDeal { round: round.round, commitments: deal.commitments, shares })?;
                 done.push(format!("joined auditor key setup (round {})", round.round));
@@ -1564,7 +1770,7 @@ pub fn my_audit_share(r: &Repo, round: u64) -> Result<(u32, Scalar)> {
             let my_idx = rr.index_of(org.account_of(&r.id.public()).unwrap_or("")).ok_or_else(|| err!("you're not an auditor in round {round}"))?;
             idx = Some(my_idx);
             let Some((_, sealed)) = sh.iter().find(|(i, _)| *i == my_idx) else { continue };
-            let (sb, _) = seal::open(&r.id.secret(), &dkg_aad(round, my_idx), sealed)?;
+            let sb = seal::open_any(&r.id.secret(), &r.id.kem_secret(), &dkg_aad(round, my_idx), sealed)?;
             let share = Scalar::from_canonical(&sb.try_into().map_err(|_| err!("bad share"))?).ok_or_else(|| err!("bad share"))?;
             if !threshold::verify_share(commitments, my_idx, &share) {
                 bail!("a dealer sent an invalid share — key setup must be redone");
@@ -1805,7 +2011,7 @@ pub fn copy(server: &str, relay: Option<&str>, dir: &std::path::Path) -> Result<
             let SignedBody::KeyGrant { wraps, .. } = &s.body else { continue };
             for (pkk, w) in wraps {
                 if *pkk == id.public() {
-                    if let Ok((kb, _)) = seal::open(&id.secret(), b"ehiko keygrant", w) {
+                    if let Ok(kb) = seal::open_any(&id.secret(), &id.kem_secret(), b"ehiko keygrant", w) {
                         if let Ok(k) = Keyring::decode(&kb) {
                             chunker.get_or_insert(k.chunker_secret);
                             for e in &k.epochs {

@@ -12,6 +12,12 @@ Each project has a team key that only members hold. The host stores and passes o
 
 Ehiko also splits files into pieces of varying size and pads each piece, so that the size of what is stored reveals as little as possible about what is inside.
 
+### Protection against future quantum computers
+
+A host keeps your encrypted history for a long time, so someone could copy it today and try to open it years later with a quantum computer. To guard against this, each member gets the team key in a package locked twice: once with today's elliptic-curve encryption and once with ML-KEM, a method designed to resist quantum computers. Both locks must be broken to open it.
+
+Connections to hosts, validators and teammates' computers use the same two locks, with fresh keys that the other side replaces every few minutes and then deletes. A host key that is stolen later does not unlock traffic that someone recorded earlier.
+
 ### When you work stays hidden
 
 Encryption hides what you send, but the host could still see when you send it and how big it is. Cover traffic hides this. While it runs, your computer sends one small encrypted message on a fixed clock, every 5 minutes by default. When you share a change, approve or comment, your action takes the place of the next empty message.
@@ -52,9 +58,13 @@ If a host shows different members different histories, `ehiko witness` turns the
 
 Any member can offer to host, and the members who decide team changes can vote to move. If the old host is still running, it seals the votes and steps down. If it has disappeared, the new host collects the votes and continues the history from its own copy. Members' computers accept the new host only when the move carries enough valid votes.
 
+A team can also name backup hosts in advance with `ehiko settings backup-hosts`. If the host stays offline for longer than the team chose, ten minutes by default, members' computers vote for the first backup that answers on their own. The backup takes over once enough votes arrive, and nobody has to run `ehiko vote-host` by hand.
+
 ### Agreeing without a single host
 
 A team can choose to have no single computer in charge of the order. With `ehiko settings ordering validators`, members who hold votes run `ehiko validate`, and their computers agree on each block together.
+
+In this mode, members send their changes straight to the validators. The host only receives a change when the validators have not included it after a few seconds, so the team keeps working while the host is switched off. Members also download new blocks from the validators when the host can't be reached.
 
 A block counts when validators holding more than two thirds of all votes have signed it. If too few validators are online to agree, and validators holding more than a third of the votes ask for help, the host adds the block as a fallback.
 
@@ -102,9 +112,19 @@ Proofs grow by 64 bytes per member, which is comfortable up to a few hundred mem
 
 The host does not check ring signatures. Instead, each member asks for a batch of blinded tokens once per window of 30 blocks and signs that request with their own key. The host signs the batch with the epoch's token key and proves with a batched DLEQ proof that it used the key published in the signed block header. Each anonymous message spends one token. The host can check a token quickly and refuse a second spend, but the blinding is designed to stop it from linking a token to the request it came from.
 
+### Team keys
+
+Team keys reach each member in a hybrid package. The sender combines an Edwards25519 Diffie–Hellman secret with an ML-KEM-768 shared secret, hashes both with BLAKE3 into one key, and encrypts with XChaCha20-Poly1305. Each member's ML-KEM key is derived from their identity key and published once in a signed entry. Members who are still waiting to be admitted can publish theirs too, so their first key grant is already hybrid.
+
+When all members have published an ML-KEM key and some member still holds the current team key only in an elliptic-curve package, an admin's computer moves the team to a new key epoch whose packages are all hybrid. History written before that point stays protected by the earlier packages. Auditor key shares are sent in the same hybrid packages.
+
+### Connections
+
+Each host, validator and peer node keeps a short-term key pair, an Edwards25519 key and an ML-KEM-768 key, signed by its long-term key. It replaces the pair every 10 minutes and deletes it after the next replacement. A client fetches the current pair, checks the signature against the pinned long-term key, and sends its request encrypted under a key derived from an ephemeral Diffie–Hellman secret and an ML-KEM shared secret. The reply is encrypted under a second key from the same derivation. Requests in the old format, sealed only to the long-term key, are refused.
+
 ### Accounts
 
-The identity key sits in an envelope that is opened with an OPRF (2HashDH) and Argon2id. The login protocol is designed so the host does not see the password or anything that could replace it, and guessing a password needs the host, which limits attempts.
+The identity key sits in an envelope that is opened with an OPRF (2HashDH) and Argon2id. New envelopes use 256 MiB of memory and 3 passes. Envelopes made by older versions keep their settings until the password is changed or recovered. Invite codes are stretched with Argon2id at 64 MiB and 3 passes. The login protocol is designed so the host does not see the password or anything that could replace it, and guessing a password needs the host, which limits attempts.
 
 ### Blocks
 
@@ -122,10 +142,16 @@ After verifying the history, a computer saves an encrypted checkpoint, so the ne
 
 Validator mode follows a Tendermint-style protocol with propose, prevote and precommit rounds, locking and per-round timeouts. It stays safe as long as dishonest validators hold less than a third of the votes. If a height is not agreed after three rounds, validators sign a fallback message and refuse to commit at that height, and the host seals the block once those signatures hold more than a third of the votes. A fork between an agreed block and a fallback block would need a validator to sign both, and those two signatures are the proof.
 
+### Validators and backup hosts
+
+When the team uses validators, a member's computer sends each entry to all validators in parallel and waits for it to appear in a block. If it has not appeared after 8 seconds, it also gives the entry to the host, which needs it to seal a fallback block. If the member uses a relay, entries go through the relay to the host instead, so validators do not learn the member's network address.
+
+Backup hosts are a team setting, chosen by vote, with up to five computers and a waiting time. A member's computer notes when the host first stopped answering. After the waiting time, if the member can vote on team changes, it casts an anonymous vote to move hosting to the first backup that answers with the expected key. This is the same vote as `ehiko vote-host`, so the usual vote threshold applies.
+
 ### Peer network
 
 Peer messages exchange addresses and heights, announce new blocks, check reachability from outside, and spread offline submissions with Dandelion++ (stem then fluff). Port mapping uses UPnP. Each host also runs a small relay hub, so that members who can't be reached directly can keep a tunnel open through a reachable teammate.
 
 ### Cryptography in this repository
 
-Ehiko has no third-party dependencies. BLAKE3, ChaCha20-Poly1305, Ed25519, Argon2id, SHA-512 and the other primitives are implemented in `src/crypto/` from their specifications. The unit tests check them against the official test vectors from the relevant RFCs and reference implementations.
+Ehiko has no third-party dependencies. BLAKE3, ChaCha20-Poly1305, Ed25519, Argon2id, SHA-512, SHA-3, SHAKE, ML-KEM-768 and the other primitives are implemented in `src/crypto/` from their specifications. The unit tests check them against the official test vectors from the relevant RFCs and reference implementations. ML-KEM is checked against OpenSSL's implementation: the same seed gives the same public key, and each side decapsulates the other's ciphertexts to the same shared secret.

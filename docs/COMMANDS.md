@@ -69,6 +69,7 @@ Words in capitals are things you fill in. Words in square brackets are optional.
 ## Moving the team
 
 - `ehiko vote-host INVITE` votes to move hosting to another computer.
+- `ehiko settings backup-hosts INVITE[,INVITE] [--after 10m]` proposes backup hosts. If the host stays offline longer than the waiting time, members' computers vote for the first backup that answers. `ehiko settings backup-hosts off` removes them.
 - `ehiko password` sets your password on the current host.
 - `ehiko relay [--listen ADDRESS]` runs a relay that hosts behind routers can connect through.
 

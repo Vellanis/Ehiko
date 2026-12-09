@@ -364,7 +364,7 @@ pub fn invite(a: &Args) -> Result<()> {
                     crate::easy::join(&Args::parse(&[line])?)?;
                     apply_team_preset(&root)?;
                     let org = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "team".into());
-                    return finish_invite(&root, a, hours, relay, org, key, list);
+                    return finish_invite(&root, hours, relay, org, key, list);
                 }
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -394,10 +394,10 @@ pub fn invite(a: &Args) -> Result<()> {
         }
         (org, k, addrs)
     };
-    finish_invite(&root, a, hours, relay, org, key, addrs)
+    finish_invite(&root, hours, relay, org, key, addrs)
 }
 
-fn finish_invite(root: &Path, _a: &Args, hours: u64, relay: Option<String>, org: String, key: [u8; 32], addrs: Vec<String>) -> Result<()> {
+fn finish_invite(root: &Path, hours: u64, relay: Option<String>, org: String, key: [u8; 32], addrs: Vec<String>) -> Result<()> {
     let root = root.to_path_buf();
     let code = crate::invite::new_code();
     let expires = crate::invite::now_secs() + hours * 3600;
