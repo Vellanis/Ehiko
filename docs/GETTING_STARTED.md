@@ -4,21 +4,9 @@ This guide explains how to install Ehiko, how to start your own project and how 
 
 ## Install Ehiko
 
-### From source
-
-Until the first release is published, building from source is the way to get Ehiko. You need Rust 1.89 or newer, which you can install from https://rustup.rs.
-
-```sh
-git clone https://github.com/Vellanis/Ehiko
-cd Ehiko
-cargo install --path .
-```
-
-Cargo puts the `ehiko` program in its `bin` folder, which is normally already on your PATH. Run `ehiko version` to check that it worked.
-
 ### From a release
 
-No releases are published yet. Once they are, you can install Ehiko with one line. The script downloads the right build for your computer, checks it against the published checksums and puts `ehiko` on your PATH.
+You can install Ehiko with one line, without Rust. The script downloads the right build for your computer, checks it against the published checksums and puts `ehiko` on your PATH. You can also download the program yourself from the [releases page](https://github.com/Vellanis/Ehiko/releases/latest).
 
 On Linux and macOS, run this in a terminal.
 
@@ -31,6 +19,18 @@ On Windows, run this in PowerShell.
 ```powershell
 irm https://github.com/Vellanis/Ehiko/releases/latest/download/install.ps1 | iex
 ```
+
+### From source
+
+You can also build Ehiko yourself with Rust 1.89 or newer, which you can install from https://rustup.rs.
+
+```sh
+git clone https://github.com/Vellanis/Ehiko
+cd Ehiko
+cargo install --path .
+```
+
+Cargo puts the `ehiko` program in its `bin` folder, which is normally already on your PATH. Run `ehiko version` to check that it worked.
 
 ### Keeping Ehiko up to date
 

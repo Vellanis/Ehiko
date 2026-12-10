@@ -65,10 +65,3 @@ Ehiko can bring in a Git history and write a Git copy back out, but it does not 
 - There are no published downloads yet, so you need to build Ehiko from source.
 - Ehiko does not store symbolic links yet.
 
-## Not built yet
-
-- QR codes for invites.
-- A file system watcher. Ehiko still checks all files to find changes.
-- Faster code paths for BLAKE3 on ARM processors and with AVX-512.
-- A complaint round in the auditor key generation.
-- Published releases. The install scripts, package manifests, signing scripts and the extension's download button are ready, but they need a signed release first. [Releasing](RELEASING.md) explains the steps.

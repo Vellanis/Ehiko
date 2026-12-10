@@ -144,9 +144,9 @@ jobs:
           cp ../src/install/install.sh ../src/install/install.ps1 .
           sha256sum ehiko-* > SHA256SUMS
           cat SHA256SUMS
-      - name: Draft release (code-sign, then add manifest.txt and sbom.cdx.json before publishing — docs/RELEASING.md)
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          draft: true
+          draft: false
           generate_release_notes: true

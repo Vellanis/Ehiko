@@ -756,6 +756,11 @@ pub fn watch(a: &Args) -> Result<()> {
     println!("keeping {} in sync every {every}s — Ctrl-C stops", r.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
     let mut last_open = usize::MAX;
     loop {
+        if let Err(e) = r.reload() {
+            eprintln!("couldn't read the project: {e} — will retry");
+            std::thread::sleep(Duration::from_secs(every));
+            continue;
+        }
         match client::update(&mut r) {
             Ok((v, rep)) => {
                 if rep.new_blocks > 0 {

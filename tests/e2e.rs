@@ -157,7 +157,9 @@ fn team_end_to_end() {
     c.check("commands queue behind cover traffic", o.contains("queued"), &o);
     let big: String = (0..2500).map(|i| format!("line {i} {:016x}\n", (i as u64).wrapping_mul(0x9e3779b97f4a7c15))).collect();
     e.write("bob-proj/big.txt", &big);
-    e.run("bob", "bob-proj", &["record", "-m", "Big file"]);
+    let o = e.run("bob", "bob-proj", &["record", "-m", "Big file"]);
+    c.check("the large file is recorded while cover traffic runs", o.to_lowercase().contains("big file") || o.contains("recorded"), &o);
+    std::thread::sleep(std::time::Duration::from_millis(2500));
     let o = e.run("bob", "bob-proj", &["send", "--to", "big"]);
     c.check("a large save is queued in equal pieces", o.contains("equal pieces"), &o);
     let start = std::time::Instant::now();

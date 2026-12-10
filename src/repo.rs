@@ -346,6 +346,25 @@ impl Repo {
         self.write_secret("state", &self.state.encode())
     }
 
+    pub fn save_versions(&mut self) -> Result<()> {
+        let mut disk = match self.read_secret_opt("state")? {
+            Some(b) => State::decode(&b)?,
+            None => self.state.clone(),
+        };
+        disk.versions.extend(self.state.versions.iter().copied());
+        self.write_secret("state", &disk.encode())?;
+        self.state = disk;
+        Ok(())
+    }
+
+    pub fn reload(&mut self) -> Result<()> {
+        let sealed = fs::read(self.dot.join("keyring"))?;
+        let (kb, _) = seal::open(&self.id.secret(), b"ehiko keyring", &sealed).map_err(|_| err!("this project's keys are sealed to a different identity"))?;
+        self.store = ObjectStore::open(&self.dot.join("objects"), Keyring::decode(&kb)?)?;
+        self.state = State::decode(&self.read_secret("state")?)?;
+        Ok(())
+    }
+
     pub fn version(&self, id: &Id) -> Result<Version> {
         self.store.version(id)
     }

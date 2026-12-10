@@ -63,13 +63,21 @@ The team keys and all connections also use ML-KEM, a method designed to resist f
 
 ## Get started
 
-Ehiko has no downloads yet, so you build the program from its source code. You need Rust 1.89 or newer.
+Download Ehiko for Windows, Linux or macOS from the [latest release](https://github.com/Vellanis/Ehiko/releases/latest). You don't need Rust. Or install it with one line, which also checks the download.
+
+On Windows, run this in PowerShell.
+
+```powershell
+irm https://github.com/Vellanis/Ehiko/releases/latest/download/install.ps1 | iex
+```
+
+On Linux and macOS, run this in a terminal.
 
 ```sh
-git clone https://github.com/Vellanis/Ehiko
-cd Ehiko
-cargo install --path .
+curl -fsSL https://github.com/Vellanis/Ehiko/releases/latest/download/install.sh | sh
 ```
+
+You can also build it from source with Rust 1.89 or newer: `cargo install --path .` in a copy of this repository.
 
 If you use VS Code, install the [Ehiko extension](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko) from the Visual Studio Marketplace, or search for **Ehiko** in the Extensions panel. Then open a folder, click the **E** icon and choose **Start a project here**.
 

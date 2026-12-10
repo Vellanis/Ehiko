@@ -852,7 +852,7 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
         }
     }
     r.save_keyring()?;
-    r.save()?;
+    r.save_versions()?;
     note_validators(&v.org);
     Ok(v)
 }
@@ -1935,6 +1935,10 @@ pub fn cover_loop(r: &mut Repo, every: u64) -> Result<()> {
         let _held = &lock;
         std::thread::sleep(next_round(every as u128 * 1000));
         round += 1;
+        if let Err(e) = r.reload() {
+            eprintln!("round {round}: {e}");
+            continue;
+        }
         if let Err(e) = fetch(r, &rem) {
             eprintln!("round {round}: {e}");
             continue;
