@@ -291,8 +291,26 @@ pub fn find_root(start: &Path) -> Result<PathBuf> {
 impl Repo {
     pub fn create(root: &Path, id: Identity, keys: Keyring) -> Result<Repo> {
         let dot = root.join(DOT);
+        if dot.join("keyring").is_file() {
+            bail!("this folder is already an ehiko project");
+        }
         if dot.exists() {
-            bail!("a ehiko project already exists here");
+            let home = crate::identity::home();
+            let same = match (dot.canonicalize(), home.canonicalize()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => dot == home,
+            };
+            if same {
+                bail!("this is your home folder, where ehiko keeps your identity; start the project in a folder inside it");
+            }
+            let mut n = 1;
+            let mut aside = root.join(".ehiko-unused");
+            while aside.exists() {
+                n += 1;
+                aside = root.join(format!(".ehiko-unused-{n}"));
+            }
+            fs::rename(&dot, &aside)?;
+            eprintln!("moved an unfinished {DOT} folder aside to {}", aside.file_name().unwrap_or_default().to_string_lossy());
         }
         fs::create_dir_all(dot.join("objects"))?;
         let sealed = seal::seal(&id.point(), b"ehiko keyring", &keys.encode());
@@ -494,7 +512,7 @@ impl Repo {
             entries.sort_by_key(|e| e.file_name());
             for e in entries {
                 let name = e.file_name().to_string_lossy().to_string();
-                if name == DOT || name == ".git" {
+                if name == DOT || name == ".git" || name.starts_with(".ehiko-unused") {
                     continue;
                 }
                 let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };

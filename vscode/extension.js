@@ -523,6 +523,15 @@ async function askPassword(prompt) {
   return pw;
 }
 
+function identityHome() {
+  return process.env.EHIKO_HOME || path.join(require("os").homedir(), ".ehiko");
+}
+
+function sameDir(a, b) {
+  const norm = d => { try { d = fs.realpathSync(d); } catch (e) {} d = path.resolve(d); return process.platform === "win32" ? d.toLowerCase() : d; };
+  return norm(a) === norm(b);
+}
+
 function folderForNew() {
   const f = vscode.workspace.workspaceFolders;
   if (!f || !f.length) {
@@ -1097,7 +1106,16 @@ function activate(context) {
   cmd("ehiko.startHere", async () => {
     const where = folderForNew();
     if (!where) return;
-    if (fs.existsSync(path.join(where, ".ehiko"))) return vscode.window.showInformationMessage("This folder is already an ehiko project.");
+    if (fs.existsSync(path.join(where, ".ehiko", "keyring"))) {
+      await discover();
+      vscode.commands.executeCommand("workbench.view.scm");
+      return vscode.window.showInformationMessage("Loaded the ehiko project that is already in this folder.");
+    }
+    if (sameDir(path.join(where, ".ehiko"), identityHome())) {
+      const a = await vscode.window.showWarningMessage("This is your home folder, where ehiko keeps your identity. Open a folder for your project instead.", "Open Folder");
+      if (a) vscode.commands.executeCommand("vscode.openFolder");
+      return;
+    }
     const c = await vscode.window.showQuickPick([
       { label: "Just me", detail: "No reviews needed. You can invite people later.", preset: "just-me" },
       { label: "Small team", detail: "Any teammate can approve a change.", preset: "small-team" },
@@ -1219,13 +1237,17 @@ function activate(context) {
     timer = setTimeout(() => refreshAll(true), 700);
   };
   watcher.onDidChange(soon);
-  watcher.onDidCreate(soon);
+  let found;
+  watcher.onDidCreate(uri => {
+    if (/[\\/]\.ehiko[\\/]keyring$/.test(uri.fsPath)) { clearTimeout(found); found = setTimeout(() => discover(), 500); }
+    soon(uri);
+  });
   watcher.onDidDelete(soon);
   context.subscriptions.push(watcher);
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => discover()));
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(() => { updateStatus(); }));
   const every = Math.max(10, cfg("refreshSeconds") || 30) * 1000;
-  const iv = setInterval(() => refreshAll(), every);
+  const iv = setInterval(() => (projects.length ? refreshAll() : discover()), every);
   context.subscriptions.push({ dispose: () => clearInterval(iv) });
 
   checkInstalled().then(ok => { if (ok) discover(); });

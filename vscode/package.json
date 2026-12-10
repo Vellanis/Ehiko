@@ -2,7 +2,7 @@
   "name": "ehiko",
   "displayName": "Ehiko",
   "description": "Private, encrypted and anonymous version control inside VS Code.",
-  "version": "0.11.0",
+  "version": "0.11.2",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {

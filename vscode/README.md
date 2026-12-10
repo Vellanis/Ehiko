@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/banner-light.png" alt="Ehiko: private, anonymous version control" width="100%">
 </p>
 
-Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes without names. This extension brings Ehiko into VS Code, so you can save, review and work with a team without opening a terminal.
+Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes anonymously. This extension brings Ehiko into VS Code, so you can save, review and work with a team without opening a terminal.
 
 ## What it's for
 
@@ -16,7 +16,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
     <td width="33%" valign="top">
       <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/anonymous.png" width="32" alt=""><br>
       <b>Anonymous reviews</b><br>
-      Approve and comment on changes without your name attached.
+      Approve and comment on changes anonymously.
     </td>
     <td width="33%" valign="top">
       <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/rules.png" width="32" alt=""><br>
@@ -40,7 +40,7 @@ Click the **E** icon in the activity bar to open Ehiko. Type what you changed an
   <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/how-it-works-light.png" alt="You save a change, the host keeps it encrypted, and the team approves it" width="100%">
 </p>
 
-Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it without names, and members' computers check the team's rules. The [how it works](https://github.com/Vellanis/Ehiko/blob/main/docs/HOW_IT_WORKS.md) page explains the details.
+Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it anonymously, and members' computers check the team's rules. The [how it works](https://github.com/Vellanis/Ehiko/blob/main/docs/HOW_IT_WORKS.md) page explains the details.
 
 ## What the host can see
 
@@ -52,7 +52,7 @@ The team keys and all connections also use ML-KEM, a method designed to resist f
 
 ## Get started
 
-Ehiko has no downloads yet, so you build the program from its source code. The [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows how. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate**. You can copy a code, or let Ehiko open your email app with a ready invite.
+Download the Ehiko program from the [releases page](https://github.com/Vellanis/Ehiko/releases/latest), or build it from source as the [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and share the code it copies.
 
 ## Learn more
 
