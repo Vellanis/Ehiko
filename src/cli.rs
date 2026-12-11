@@ -10,7 +10,7 @@ use std::path::PathBuf;
 const VALUE_FLAGS: &[&str] = &[
     "-m", "--message", "--desc", "-n", "--server", "--relay", "--account", "--to", "--groups", "--threshold",
     "--reason", "--model", "--listen", "--data", "--block-ms", "--org", "--on", "--group", "--key",
-    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove",
+    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into",
 ];
 
 pub struct Args {
@@ -96,6 +96,8 @@ Save your work
   show [VERSION] FILE        a file as it was in a version
   discard [files]            throw away unsaved edits
   restore VERSION [files]    put files back to how they were in a version (as changes you can save)
+  backups                    the copies ehiko keeps of each project, in case a folder is deleted
+  bring-back N [--into DIR]  bring a deleted project back from its backup (--here for this folder)
   ignore PATTERN...          files ehiko leaves alone (--list, --remove PATTERN; kept in .ehikoignore)
 
 Side branches
@@ -283,6 +285,8 @@ fn dispatch(argv: &[String]) -> Result<()> {
             }
         }
         "ignore" => crate::guide::ignore(&a)?,
+        "backups" => crate::backup::show()?,
+        "bring-back" => crate::backup::bring_back(&a)?,
         "discard" => {
             let mut r = open_repo()?;
             let n = ops::discard(&mut r, &a.pos)?;

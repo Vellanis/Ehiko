@@ -288,30 +288,101 @@ pub fn find_root(start: &Path) -> Result<PathBuf> {
     }
 }
 
+pub fn make_room(root: &Path) -> Result<()> {
+    let dot = root.join(DOT);
+    if dot.join("keyring").is_file() {
+        bail!("this folder is already an ehiko project");
+    }
+    if !dot.exists() {
+        return Ok(());
+    }
+    let home = crate::identity::home();
+    let same = match (dot.canonicalize(), home.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => dot == home,
+    };
+    if same {
+        bail!("this is your home folder, where ehiko keeps your identity; start the project in a folder inside it");
+    }
+    let mut n = 1;
+    let mut aside = root.join(".ehiko-unused");
+    while aside.exists() {
+        n += 1;
+        aside = root.join(format!(".ehiko-unused-{n}"));
+    }
+    fs::rename(&dot, &aside)?;
+    let _ = fs::write(aside.join(".gitignore"), "*\n");
+    eprintln!("moved an unfinished {DOT} folder aside to {}", aside.file_name().unwrap_or_default().to_string_lossy());
+    Ok(())
+}
+
+fn git_exclude(start: &Path) -> Option<(PathBuf, String)> {
+    let mut dir = start.to_path_buf();
+    let mut rel: Vec<String> = Vec::new();
+    loop {
+        let g = dir.join(".git");
+        if g.is_dir() {
+            return Some((g.join("info").join("exclude"), prefix(&rel)));
+        }
+        if g.is_file() {
+            let text = fs::read_to_string(&g).ok()?;
+            let gd = text.lines().find_map(|l| l.strip_prefix("gitdir:")).map(|x| PathBuf::from(x.trim()))?;
+            let gd = if gd.is_absolute() { gd } else { dir.join(gd) };
+            let common = match fs::read_to_string(gd.join("commondir")) {
+                Ok(c) => {
+                    let c = PathBuf::from(c.trim());
+                    if c.is_absolute() { c } else { gd.join(c) }
+                }
+                Err(_) => gd,
+            };
+            return Some((common.join("info").join("exclude"), prefix(&rel)));
+        }
+        let name = dir.file_name()?.to_string_lossy().to_string();
+        rel.insert(0, name);
+        if !dir.pop() {
+            return None;
+        }
+    }
+}
+
+fn prefix(rel: &[String]) -> String {
+    rel.iter().map(|p| format!("{p}/")).collect()
+}
+
+pub fn hide_from_git(root: &Path) {
+    let gi = root.join(DOT).join(".gitignore");
+    if !gi.exists() {
+        let _ = fs::write(&gi, "*\n");
+    }
+    let Some((exclude, pre)) = git_exclude(root) else { return };
+    let pre = pre.replace(['*', '?', '[', '\\', '!', '#'], "?");
+    let want: Vec<String> = [crate::policy::FILE, ".ehikoignore", ".ehiko-unused*/"].iter().map(|f| format!("/{pre}{f}")).collect();
+    let have = fs::read_to_string(&exclude).unwrap_or_default();
+    let missing: Vec<&String> = want.iter().filter(|w| !have.lines().any(|l| l.trim() == w.as_str())).collect();
+    if missing.is_empty() {
+        return;
+    }
+    let mut out = have.clone();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !have.contains("# ehiko") {
+        out.push_str("# ehiko\n");
+    }
+    for m in missing {
+        out.push_str(m);
+        out.push('\n');
+    }
+    if let Some(d) = exclude.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    let _ = fs::write(&exclude, out);
+}
+
 impl Repo {
     pub fn create(root: &Path, id: Identity, keys: Keyring) -> Result<Repo> {
         let dot = root.join(DOT);
-        if dot.join("keyring").is_file() {
-            bail!("this folder is already an ehiko project");
-        }
-        if dot.exists() {
-            let home = crate::identity::home();
-            let same = match (dot.canonicalize(), home.canonicalize()) {
-                (Ok(a), Ok(b)) => a == b,
-                _ => dot == home,
-            };
-            if same {
-                bail!("this is your home folder, where ehiko keeps your identity; start the project in a folder inside it");
-            }
-            let mut n = 1;
-            let mut aside = root.join(".ehiko-unused");
-            while aside.exists() {
-                n += 1;
-                aside = root.join(format!(".ehiko-unused-{n}"));
-            }
-            fs::rename(&dot, &aside)?;
-            eprintln!("moved an unfinished {DOT} folder aside to {}", aside.file_name().unwrap_or_default().to_string_lossy());
-        }
+        make_room(root)?;
         fs::create_dir_all(dot.join("objects"))?;
         let sealed = seal::seal(&id.point(), b"ehiko keyring", &keys.encode());
         fs::write(dot.join("keyring"), sealed)?;
@@ -319,6 +390,7 @@ impl Repo {
         let store = ObjectStore::open(&dot.join("objects"), keys)?;
         let state = State { current: "main".into(), ..Default::default() };
         let r = Repo { root: root.canonicalize()?, dot, store, state, id, local_key };
+        hide_from_git(&r.root);
         r.save()?;
         r.write_secret("oplog", &enc_ops(&[]))?;
         Ok(r)
@@ -327,10 +399,7 @@ impl Repo {
     pub fn open(start: &Path, id: Identity) -> Result<Repo> {
         let root = find_root(start)?;
         let dot = root.join(DOT);
-        let gi = dot.join(".gitignore");
-        if !gi.exists() {
-            let _ = fs::write(&gi, "*\n");
-        }
+        hide_from_git(&root);
         let sealed = fs::read(dot.join("keyring"))?;
         let (kb, _) = seal::open(&id.secret(), b"ehiko keyring", &sealed)
             .map_err(|_| err!("this project's keys are sealed to a different identity (logged in as '{}')", id.account))?;
@@ -361,7 +430,9 @@ impl Repo {
     }
 
     pub fn save(&self) -> Result<()> {
-        self.write_secret("state", &self.state.encode())
+        self.write_secret("state", &self.state.encode())?;
+        crate::backup::maybe(self);
+        Ok(())
     }
 
     pub fn save_versions(&mut self) -> Result<()> {
@@ -372,6 +443,7 @@ impl Repo {
         disk.versions.extend(self.state.versions.iter().copied());
         self.write_secret("state", &disk.encode())?;
         self.state = disk;
+        crate::backup::maybe(self);
         Ok(())
     }
 

@@ -2,7 +2,7 @@
   "name": "ehiko",
   "displayName": "Ehiko",
   "description": "Private, encrypted and anonymous version control inside VS Code.",
-  "version": "0.11.2",
+  "version": "0.11.3",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -86,7 +86,7 @@
     "viewsWelcome": [
       {
         "view": "scm",
-        "contents": "Use ehiko for private, encrypted version control.\n[Start an ehiko project here](command:ehiko.startHere)\n[Join an ehiko team](command:ehiko.joinTeam)",
+        "contents": "Use ehiko for private, encrypted version control.\n[Start an ehiko project here](command:ehiko.startHere)\n[Join an ehiko team](command:ehiko.joinTeam)\n[Bring back a deleted project](command:ehiko.bringBack)",
         "when": "ehiko.ready && !ehiko.hasProject && workspaceFolderCount > 0 && config.ehiko.showInSourceControl"
       },
       {
@@ -155,6 +155,11 @@
       {
         "command": "ehiko.joinTeam",
         "title": "Join a team with a code",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.bringBack",
+        "title": "Bring back a deleted project",
         "category": "ehiko"
       },
       {

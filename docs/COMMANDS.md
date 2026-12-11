@@ -49,9 +49,9 @@ Words in capitals are things you fill in. Words in square brackets are optional.
 
 - `ehiko propose` suggests your work for the main version. `ehiko save` and `ehiko share` do this for you.
 - `ehiko review` lists numbered proposals and their comments.
-- `ehiko approve N` approves proposal number N, without your name.
-- `ehiko comment N "TEXT"` comments on proposal number N, without your name.
-- `ehiko like N` likes proposal number N, without your name.
+- `ehiko approve N` approves proposal number N anonymously.
+- `ehiko comment N "TEXT"` comments on proposal number N anonymously.
+- `ehiko like N` likes proposal number N anonymously.
 - `ehiko admit NAME [GROUPS]` votes to let in someone who ran `ehiko join`.
 - `ehiko votes` lists team changes that are waiting for votes, and `ehiko vote N` votes for one.
 - `ehiko settings [NAME VALUE]` shows or proposes team rules, such as who decides, how many votes are needed, the auditors, the host, the ordering mode, the relay and the AI model.
@@ -82,6 +82,7 @@ Words in capitals are things you fill in. Words in square brackets are optional.
 ## Security and upkeep
 
 - `ehiko journal` shows the signed record of actions on this computer. Add `--verify` to check it or `--export FILE` to save it.
+- `ehiko backups` lists the backups Ehiko keeps of each project on this computer. `ehiko bring-back NUMBER` brings a deleted project back. Add `--into FOLDER` to choose where, or use `--here` in the folder it was in.
 - `ehiko recovery-code` shows your recovery code. Add `--file FILE` to write a printable copy or `--saved` to confirm you have stored it.
 - `ehiko upgrade` installs the newest signed release. Add `--check` to only look.
 - `ehiko sbom [--out FILE]` writes a software bill of materials in CycloneDX format.

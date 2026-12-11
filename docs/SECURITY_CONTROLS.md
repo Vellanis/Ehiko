@@ -36,7 +36,7 @@ Frameworks referenced: NIST SP 800-218 Secure Software Development Framework (SS
 | Software bill of materials | `ehiko sbom` produces CycloneDX 1.5 with the binary's BLAKE3 hash; published with each release | `src/upgrade.rs` | SSDF PS.3, PW.4 |
 | Automated tests on each change | Unit tests (including official crypto test vectors) and end-to-end tests on Linux and Windows | `.github/workflows/ci.yml`, `tests/` | SSDF PW.8 |
 | Static analysis | Clippy correctness and suspicious lints must pass | `.github/workflows/ci.yml` | SSDF PW.7 |
-| Protected release integrity | Locked builds (`--locked`), SHA-256 checksums, Ed25519-signed manifest from an offline key, platform code signing (Authenticode, Apple notarization) | `docs/RELEASING.md`, `packaging/` | SSDF PS.1, PS.2, PS.3 |
+| Protected release integrity | Locked builds (`--locked`), SHA-256 checksums, Ed25519-signed manifest from an offline key, platform code signing (Authenticode, Apple notarization) | `.github/workflows/release.yml`, `packaging/` | SSDF PS.1, PS.2, PS.3 |
 | Vulnerability disclosure and response times | `SECURITY.md` | `SECURITY.md` | SSDF RV.1, RV.2 |
 | Incident response | Playbooks for a leaked release key, a compromised host, a compromised member and a lost device | `docs/INCIDENT_RESPONSE.md` | SSDF RV.2, RV.3, TSC CC7.4 |
 

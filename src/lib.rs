@@ -4,6 +4,7 @@ pub mod store;
 pub mod diff;
 pub mod identity;
 pub mod repo;
+pub mod backup;
 pub mod ops;
 pub mod chain;
 pub mod actions;

@@ -532,6 +532,65 @@ function sameDir(a, b) {
   return norm(a) === norm(b);
 }
 
+function backups() {
+  const dir = path.join(identityHome(), "backups");
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (e) { return []; }
+  const out = [];
+  for (const key of names) {
+    let text;
+    try { text = fs.readFileSync(path.join(dir, key, "info"), "utf8"); } catch (e) { continue; }
+    const get = k => { const m = text.split(/\r?\n/).find(l => l.startsWith(k + "=")); return m ? m.slice(k.length + 1) : ""; };
+    if (!get("origin")) continue;
+    out.push({ key, origin: get("origin"), name: get("name") || key, time: Number(get("time")) || 0 });
+  }
+  return out.sort((a, b) => b.time - a.time);
+}
+
+function ago(t) {
+  const s = Math.max(0, Date.now() / 1000 - t);
+  if (s < 90) return "just now";
+  if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+function hasProject(dir) {
+  return fs.existsSync(path.join(dir, ".ehiko", "keyring"));
+}
+
+async function bringBack(b, into) {
+  const r = await run(require("os").homedir(), ["bring-back", b.key, "--into", into]);
+  output.appendLine(r.out.trimEnd());
+  if (!r.ok) {
+    vscode.window.showErrorMessage(firstLine(r.out.replace(/^ehiko:\s*/, ""), "Couldn't bring the project back."));
+    return false;
+  }
+  const inside = (vscode.workspace.workspaceFolders || []).some(f => sameDir(f.uri.fsPath, into) || path.resolve(into).toLowerCase().startsWith(path.resolve(f.uri.fsPath).toLowerCase() + path.sep));
+  if (inside) {
+    await discover();
+    vscode.window.showInformationMessage(`Brought back ${b.name} with its history up to your last save.`, "Open Source Control").then(a => { if (a) vscode.commands.executeCommand("workbench.view.scm"); });
+  } else {
+    const a = await vscode.window.showInformationMessage(`Brought back ${b.name} into ${into}.`, "Open Folder");
+    if (a) vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(into));
+  }
+  return true;
+}
+
+async function bringBackFlow() {
+  const all = backups();
+  if (!all.length) return vscode.window.showInformationMessage("There are no backups yet. ehiko keeps one for each project on this computer after you save.");
+  const c = await vscode.window.showQuickPick(all.map(b => ({ label: b.name, description: `saved ${ago(b.time)}`, detail: b.origin + (hasProject(b.origin) ? "" : "  (the folder is gone)"), b })), { placeHolder: "Which project do you want to bring back?" });
+  if (!c) return;
+  let into = c.b.origin;
+  if (hasProject(into)) {
+    const u = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: "Bring it back here", title: "The project is still in its folder. Choose an empty folder for a second copy." });
+    if (!u || !u.length) return;
+    into = u[0].fsPath;
+  }
+  return bringBack(c.b, into);
+}
+
 function folderForNew() {
   const f = vscode.workspace.workspaceFolders;
   if (!f || !f.length) {
@@ -1116,6 +1175,12 @@ function activate(context) {
       if (a) vscode.commands.executeCommand("vscode.openFolder");
       return;
     }
+    const old = backups().find(b => sameDir(b.origin, where));
+    if (old) {
+      const a = await vscode.window.showInformationMessage(`ehiko has a backup of the project that was in this folder, from ${ago(old.time)}. Bring it back?`, { modal: true }, "Bring it back", "Start a new project");
+      if (!a) return;
+      if (a === "Bring it back") return bringBack(old, where);
+    }
     const c = await vscode.window.showQuickPick([
       { label: "Just me", detail: "No reviews needed. You can invite people later.", preset: "just-me" },
       { label: "Small team", detail: "Any teammate can approve a change.", preset: "small-team" },
@@ -1139,6 +1204,7 @@ function activate(context) {
     });
   });
   cmd("ehiko.joinTeam", joinFlow);
+  cmd("ehiko.bringBack", bringBackFlow);
   cmd("ehiko.practice", async () => {
     const where = folderForNew();
     if (!where) return;

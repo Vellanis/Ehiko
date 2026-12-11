@@ -10,7 +10,7 @@ Please report security problems privately, as described in [SECURITY.md](SECURIT
 
 ## Contributing code
 
-Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email {{EMAIL}} and tell us what you have in mind. We can then talk about how to work together.
+Ehiko does not accept pull requests at the moment. If you would like to contribute code, please email akim.kern@gmail.com and tell us what you have in mind. We can then talk about how to work together.
 
 Please do not paste code into issues. Describe the problem or idea instead.
 
@@ -45,6 +45,8 @@ The unit tests check the cryptography against official test vectors and cover st
 - `tests/e2e.rs` runs a host, a relay and four members through the team features.
 - `tests/mesh.rs` checks that teammates on different networks find each other through the peer network.
 - `tests/restore.rs` checks going back to old versions, leaving files out and finding the right project folder.
+- `tests/startover.rs` checks starting a project in a folder that already has an `.ehiko` folder.
+- `tests/backup.rs` checks that Ehiko stays hidden from Git and that a deleted project comes back from its backup.
 
 Add `-- --nocapture` to see each check's result as it runs.
 

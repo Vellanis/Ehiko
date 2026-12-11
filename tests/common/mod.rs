@@ -78,7 +78,7 @@ impl Env {
             .env("EHIKO_LAN", "off")
             .env("EHIKO_INVITE_KIB", "1024")
             .env("EHIKO_UPNP", "off")
-            .env_remove("EHIKO_OLLAMA")
+            .env("EHIKO_OLLAMA", "127.0.0.1:1")
             .env_remove("EHIKO_RELAY")
             .env_remove("EHIKO_INTERACTIVE");
         for (k, v) in &self.extra {

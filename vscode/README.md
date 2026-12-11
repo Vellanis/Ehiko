@@ -54,6 +54,8 @@ The team keys and all connections also use ML-KEM, a method designed to resist f
 
 Download the Ehiko program from the [releases page](https://github.com/Vellanis/Ehiko/releases/latest), or build it from source as the [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and share the code it copies.
 
+If a project folder is deleted by accident, open an empty folder in the same place and click **Start a project here**. Ehiko offers to bring the project back from its backup. Ehiko also hides its own files from Git.
+
 ## Learn more
 
 The website is [ehiko.org](https://ehiko.org). The source code and all the documentation are in the [original Ehiko repository](https://github.com/Vellanis/Ehiko). If you find a bug or have an idea, please open an [issue](https://github.com/Vellanis/Ehiko/issues). Ehiko and this extension are free software under the [GNU Affero General Public License, version 3](https://github.com/Vellanis/Ehiko/blob/main/LICENSE).

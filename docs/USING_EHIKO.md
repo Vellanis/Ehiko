@@ -35,6 +35,10 @@ If you are on a team, `ehiko save` also sends your work to the team for review. 
 
 `ehiko reverse VERSION` undoes one old change while keeping the changes that came after it.
 
+### If the project folder is deleted
+
+After you save, Ehiko keeps a backup of each project's history in a `backups` folder next to your identity. The backup is encrypted like the project. If the folder is deleted, open an empty folder in the same place and click Start a project here in VS Code, or run `ehiko bring-back --here`. `ehiko backups` lists every backup, and `ehiko bring-back NUMBER --into FOLDER` brings one back somewhere else. Changes you had not saved are not in the backup. Set `EHIKO_BACKUP=off` to turn backups off.
+
 ### Leaving files out
 
 Some files are not worth saving, such as build output or log files. Add a pattern for them with `ehiko ignore`.
@@ -155,6 +159,8 @@ Ehiko can use a local AI model through [Ollama](https://ollama.com). The model r
 ## Git
 
 Ehiko understands Git's command names, so `commit`, `status`, `log`, `checkout`, `merge`, `pull` and `push` all work.
+
+Ehiko stays out of Git's way. Its `.ehiko` folder hides itself from Git, and in a Git repository Ehiko adds `ehiko.policy` and `.ehikoignore` to `.git/info/exclude`, which only affects your computer.
 
 `ehiko import-git PATH` brings in the history of a Git repository. `ehiko start` does this automatically when the folder already has one. `ehiko export-git DIR` writes a plain Git copy of your project, with authors and times hidden.
 

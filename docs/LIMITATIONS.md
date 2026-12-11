@@ -55,6 +55,11 @@ If one person holds a third or more of all votes in validator mode and then disa
 
 Anonymous proofs grow by 64 bytes for each member, which is fine for teams of up to a few hundred people.
 
+## Backups
+
+- Ehiko keeps an encrypted backup of each project next to your identity, so deleting a project folder does not remove its history from the computer. To remove it completely, also delete its folder under `backups`, or set `EHIKO_BACKUP=off` before you start.
+- The backup is on the same computer, so it does not help if the disk fails. A team host or a teammate's copy covers that.
+
 ## Git
 
 Ehiko can bring in a Git history and write a Git copy back out, but it does not keep a live two-way connection with GitHub. Importing skips tags, submodules and symbolic links, and leaves out Git authors and dates on purpose. Rules in `.gitattributes` are not read yet.
@@ -62,6 +67,13 @@ Ehiko can bring in a Git history and write a Git copy back out, but it does not 
 ## Platforms
 
 - Ehiko has been tested on Windows and Linux. It should build on macOS, but nobody has tested it there yet.
-- There are no published downloads yet, so you need to build Ehiko from source.
+- Each release on GitHub has ready programs for Windows, Linux and macOS, so Rust is only needed to build from source.
 - Ehiko does not store symbolic links yet.
 
+## Not built yet
+
+- QR codes for invites.
+- A file system watcher. Ehiko still checks all files to find changes.
+- Faster code paths for BLAKE3 on ARM processors and with AVX-512.
+- A complaint round in the auditor key generation.
+- Signed release manifests for every release. `ehiko upgrade` and the extension's download button only work with a release signed with the Ehiko release key.

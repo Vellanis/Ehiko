@@ -42,7 +42,12 @@ fn malicious_clients_and_server_are_caught() {
         let (d, a) = (srv_dir.clone(), addr.clone());
         std::thread::spawn(move || ehiko::server::run(&d, "t", &a, 120, false).unwrap());
     }
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    for _ in 0..100 {
+        if std::net::TcpStream::connect(&addr).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 
     as_user(&base, "alice");
     client::register(&addr, "alice", b"password-alice").unwrap();

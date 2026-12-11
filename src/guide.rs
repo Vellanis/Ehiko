@@ -818,7 +818,7 @@ pub const COMMANDS: &[&str] = &[
     "validators", "validate", "vote-host", "password", "import-git", "export-git", "login", "logout", "recover", "recovery-code", "audit", "cover", "heads", "witness",
     "assist", "ask", "conflicts", "keep", "ui", "upgrade", "journal", "sbom", "version", "help", "relay", "update", "show", "api", "status", "init", "diff", "commit",
     "log", "checkout", "merge", "rebase", "cherry-pick", "revert", "clone", "pull", "push", "fetch", "watch", "serve", "register", "connect", "copy", "send", "admin",
-    "release", "add", "bench", "practice", "peers", "restore", "ignore",
+    "release", "add", "bench", "practice", "peers", "restore", "ignore", "backups", "bring-back",
 ];
 
 pub fn suggest(cmd: &str) -> Option<&'static str> {

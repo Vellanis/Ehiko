@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4b47c4?style=flat-square" alt="License: AGPL-3.0"></a>
 </p>
 
-Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes without names. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko). The website is [ehiko.org](https://ehiko.org).
+Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes anonymously. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko). The website is [ehiko.org](https://ehiko.org).
 
 ## What it's for
 
@@ -24,7 +24,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
     <td width="33%" valign="top">
       <img src="docs/assets/icons/anonymous.svg" width="32" alt=""><br>
       <b>Anonymous reviews</b><br>
-      Approve and comment on changes without your name attached.
+      Approve and comment on changes anonymously.
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/icons/rules.svg" width="32" alt=""><br>
@@ -51,7 +51,7 @@ This is the Ehiko extension for VS Code. You type what you changed and press **S
   </picture>
 </p>
 
-Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it without names, and members' computers check the team's rules. The [how it works](docs/HOW_IT_WORKS.md) page explains the details.
+Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it anonymously, and members' computers check the team's rules. The [how it works](docs/HOW_IT_WORKS.md) page explains the details.
 
 ## What the host can see
 

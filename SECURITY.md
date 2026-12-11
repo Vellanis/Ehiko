@@ -20,7 +20,7 @@ Include what you found, how to reproduce it, and the version (`ehiko version`). 
 | Fix released for medium and low issues | 90 days |
 | Public advisory | when the fix ships, or 90 days after the report — whichever comes first, unless we agree otherwise |
 
-Severity follows CVSS v3.1. Releases that fix security issues are signed like other releases (see `docs/RELEASING.md`), and `ehiko upgrade` only installs signed releases.
+Severity follows CVSS v3.1. Releases that fix security issues are signed like other releases, and `ehiko upgrade` only installs signed releases.
 
 ## Supported versions
 
