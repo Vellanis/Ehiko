@@ -274,43 +274,157 @@ pub fn count(out: &str, needle: &str) -> usize {
     out.matches(needle).count()
 }
 
+fn mock_reply(path: &str, body: &str) -> String {
+    use ehiko::json::{parse, Value};
+    if path.ends_with("/api/tags") {
+        return "{\"models\":[{\"name\":\"llama3.2:latest\"},{\"name\":\"coder\"}]}".into();
+    }
+    let v = parse(body).unwrap_or(Value::Null);
+    let msgs = v.get("messages").arr().to_vec();
+    let system = msgs.iter().find(|m| m.get("role").str() == Some("system")).map(|m| m.get("content").text()).unwrap_or_default();
+    let first = msgs.iter().find(|m| m.get("role").str() == Some("user")).map(|m| m.get("content").text()).unwrap_or_default();
+    let last = msgs.iter().rev().find(|m| m.get("role").str() == Some("user")).map(|m| m.get("content").text()).unwrap_or_default();
+    let results = msgs.iter().filter(|m| m.get("role").str() == Some("user") && m.get("content").text().starts_with("Result:")).count();
+    let run = first.lines().find_map(|l| l.strip_prefix("RUN: ")).unwrap_or("cargo --version").to_string();
+    let q = ehiko::json::quote;
+    let reply: String = if system.contains("You split programming tasks") {
+        "{\"parts\":[{\"task\":\"part A: write a.txt\",\"files\":[\"a.txt\"]},{\"task\":\"part B: write b.txt\",\"files\":[\"b.txt\"]}]}".into()
+    } else if system.contains("You review a code change") {
+        "{\"verdict\":\"approve\",\"points\":[\"the change is small and clear\"]}".into()
+    } else if system.contains("careful software engineer") {
+        if first.contains("Your part: part A") {
+            if results == 0 { "{\"tool\":\"write\",\"path\":\"a.txt\",\"content\":\"from helper A\\n\"}".into() } else { "{\"tool\":\"done\",\"title\":\"Write a\",\"summary\":\"wrote a.txt\"}".into() }
+        } else if first.contains("Your part: part B") {
+            if results == 0 { "{\"tool\":\"write\",\"path\":\"b.txt\",\"content\":\"from helper B\\n\"}".into() } else { "{\"tool\":\"done\",\"title\":\"Write b\",\"summary\":\"wrote b.txt\"}".into() }
+        } else if let Some(script) = first.lines().find_map(|l| l.strip_prefix("Task: SCRIPT:")).map(|x| x.split_whitespace().next().unwrap_or("").to_string()) {
+            let seen: Vec<String> = msgs
+                .iter()
+                .filter_map(|m| m.get("content").str().and_then(|c| c.strip_prefix("Result:\n")).map(|c| c.lines().next().unwrap_or("").chars().take(200).collect::<String>()))
+                .collect();
+            let done = format!("{{\"tool\":\"done\",\"title\":\"Scripted {script}\",\"summary\":{}}}", q(&format!("RESULTS: {}", seen.join(" | "))));
+            let step = |list: &[&str]| -> String { list.get(results).map(|s| s.to_string()).unwrap_or_else(|| done.clone()) };
+            match script.as_str() {
+                "edits" => step(&[
+                    "{\"tool\":\"replace\",\"path\":\"notes.txt\",\"old\":\"line\",\"new\":\"LINE\"}",
+                    "{\"tool\":\"write\",\"path\":\"new/file.txt\",\"content\":\"brand new\\n\"}",
+                    "{\"tool\":\"delete\",\"path\":\"old.txt\"}",
+                    "{\"tool\":\"replace\",\"path\":\"crlf.txt\",\"old\":\"a\\nb\",\"new\":\"a\\nB\"}",
+                    "{\"tool\":\"search\",\"text\":\"NEEDLE\"}",
+                    "{\"tool\":\"read\",\"path\":\"notes.txt\",\"from\":2,\"to\":2}",
+                    "{\"tool\":\"dance\"}",
+                    "{\"path\":\"x\"}",
+                    "{\"tool\":\"list\",\"path\":\"new\"}",
+                ]),
+                "escape" => step(&[
+                    "{\"tool\":\"read\",\"path\":\"../outside.txt\"}",
+                    "{\"tool\":\"write\",\"path\":\".ehiko/evil\",\"content\":\"x\"}",
+                    "{\"tool\":\"write\",\"path\":\"../../evil.txt\",\"content\":\"x\"}",
+                    "{\"tool\":\"delete\",\"path\":\".git/config\"}",
+                ]),
+                "readonly" => step(&["{\"tool\":\"write\",\"path\":\"x.txt\",\"content\":\"x\"}", "{\"tool\":\"read\",\"path\":\"notes.txt\"}"]),
+                "run" => step(&[&format!("{{\"tool\":\"run\",\"command\":{}}}", q(&run))]),
+                "newfile" => step(&["{\"tool\":\"write\",\"path\":\"from-ai.txt\",\"content\":\"made by the assistant\\n\"}"]),
+                "noisy" => "I am not sure what you want me to do.".into(),
+                "loop" => "{\"tool\":\"list\",\"path\":\"\"}".into(),
+                _ => done,
+            }
+        } else if first.contains("Task: Check and finish") {
+            "{\"tool\":\"done\",\"title\":\"Write both files\",\"summary\":\"both parts fit together\"}".into()
+        } else {
+            match results {
+                0 => "Let me look first. {\"tool\":\"read\",\"path\":\"notes.txt\"}".into(),
+                1 => "{\"tool\":\"replace\",\"path\":\"notes.txt\",\"old\":\"hello\",\"new\":\"hello world\"}".into(),
+                2 => format!("{{\"tool\":\"run\",\"command\":{}}}", q(&run)),
+                3 if last.contains("not allowed") => "{\"tool\":\"done\",\"title\":\"Greet the world\",\"summary\":\"Changed hello to hello world. The check command was not allowed.\"}".into(),
+                _ => "{\"tool\":\"done\",\"title\":\"Greet the world\",\"summary\":\"Changed hello to hello world and the check passed.\"}".into(),
+            }
+        }
+    } else if last.contains("commit title") {
+        "TITLE: Add greeting line\nDESCRIPTION: The README now greets the reader.".into()
+    } else if last.contains("merge conflict markers") {
+        "LINE ONE\nline two (merged by model)\nline three\n".into()
+    } else if last.contains("Rewrite the following comment") {
+        "I think this change is correct.".into()
+    } else if last.contains("Reply with the single word") {
+        "ready".into()
+    } else if last.contains("Files from the project:") {
+        format!("I read {} project files.", last.matches("\n--- ").count() + usize::from(last.contains("Files from the project:\n--- ")))
+    } else {
+        "?".into()
+    };
+    let line = format!("{{\"message\":{{\"role\":\"assistant\",\"content\":{}}},\"done\":true}}\n", q(&reply));
+    line
+}
+
+#[derive(Clone)]
+pub enum Mock {
+    Ollama,
+    OpenAi(Option<String>),
+    Broken,
+}
+
 pub fn mock_ollama() -> String {
+    mock_model(Mock::Ollama)
+}
+
+pub fn mock_model(kind: Mock) -> String {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap().to_string();
     std::thread::spawn(move || {
         for conn in l.incoming() {
             let Ok(mut c) = conn else { continue };
-            let mut buf = Vec::new();
-            let mut tmp = [0u8; 8192];
-            let body = loop {
-                let n = c.read(&mut tmp).unwrap_or(0);
-                if n == 0 {
-                    break String::new();
-                }
-                buf.extend_from_slice(&tmp[..n]);
-                let s = String::from_utf8_lossy(&buf).to_string();
-                if let Some(split) = s.find("\r\n\r\n") {
-                    let len: usize = s[..split]
-                        .lines()
-                        .find_map(|h| h.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
-                        .unwrap_or(0);
-                    if buf.len() >= split + 4 + len {
-                        break s[split + 4..].to_string();
+            let kind = kind.clone();
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 8192];
+                let (head, body) = loop {
+                    let n = c.read(&mut tmp).unwrap_or(0);
+                    if n == 0 {
+                        break (String::new(), String::new());
+                    }
+                    buf.extend_from_slice(&tmp[..n]);
+                    let s = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(split) = s.find("\r\n\r\n") {
+                        let len: usize = s[..split]
+                            .lines()
+                            .find_map(|h| h.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                            .unwrap_or(0);
+                        if buf.len() >= split + 4 + len {
+                            break (s[..split].to_string(), s[split + 4..].to_string());
+                        }
+                    }
+                };
+                let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let plain = |c: &mut TcpStream, status: &str, body: &str| {
+                    let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                };
+                match &kind {
+                    Mock::OpenAi(key) => {
+                        if path.starts_with("/api/") {
+                            return plain(&mut c, "404 Not Found", "404 page not found");
+                        }
+                        if let Some(k) = key {
+                            if !head.lines().any(|h| h.eq_ignore_ascii_case(&format!("authorization: Bearer {k}"))) {
+                                return plain(&mut c, "401 Unauthorized", "{\"error\":{\"message\":\"missing or wrong API key\"}}");
+                            }
+                        }
+                        if path.ends_with("/models") {
+                            return plain(&mut c, "200 OK", "{\"data\":[{\"id\":\"studio-coder\"}]}");
+                        }
+                        let line = mock_reply("/api/chat", &body);
+                        let text = ehiko::json::parse(line.trim()).map(|v| v.path(&["message", "content"]).text()).unwrap_or_default();
+                        let half = text.char_indices().nth(text.chars().count() / 2).map(|x| x.0).unwrap_or(0);
+                        let ev = |t: &str| format!("data: {{\"choices\":[{{\"delta\":{{\"content\":{}}}}}]}}\n\n", ehiko::json::quote(t));
+                        let sse = format!("{}{}data: [DONE]\n\n", ev(&text[..half]), ev(&text[half..]));
+                        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{sse}", sse.len());
+                    }
+                    Mock::Broken if path.ends_with("/api/chat") => plain(&mut c, "500 Internal Server Error", "{\"error\":\"the model crashed\"}"),
+                    _ => {
+                        let out = mock_reply(&path, &body);
+                        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{out}\r\n0\r\n\r\n", out.len());
                     }
                 }
-            };
-            let prompt = ehiko::assist::json_string_field(&body, "prompt").unwrap_or_default();
-            let reply = if prompt.contains("commit title") {
-                "TITLE: Add greeting line\nDESCRIPTION: The README now greets the reader."
-            } else if prompt.contains("merge conflict markers") {
-                "LINE ONE\nline two (merged by model)\nline three\n"
-            } else if prompt.contains("Rewrite the following comment") {
-                "I think this change is correct."
-            } else {
-                "?"
-            };
-            let json = format!("{{\"response\":{},\"done\":true}}", ehiko::assist::json_escape(reply));
-            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{json}", json.len());
+            });
         }
     });
     addr

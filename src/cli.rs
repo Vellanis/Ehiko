@@ -10,7 +10,7 @@ use std::path::PathBuf;
 const VALUE_FLAGS: &[&str] = &[
     "-m", "--message", "--desc", "-n", "--server", "--relay", "--account", "--to", "--groups", "--threshold",
     "--reason", "--model", "--listen", "--data", "--block-ms", "--org", "--on", "--group", "--key",
-    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into",
+    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into", "--models", "--steps", "--helpers", "--kind", "--key-env", "--budget", "--run-timeout",
 ];
 
 pub struct Args {
@@ -148,7 +148,14 @@ More
   audit request ID --reason TEXT / audit approve ID    logged unmasking
   cover [--every 5m]         send cover messages on a fixed clock (hides when you act and how big your saves are)
   heads / witness LINE       check the host shows everyone the same history
-  assist title | explain | check      local AI (Ollama): a save message, your changes in plain words, mistakes before saving
+  ai ask QUESTION            ask about your project; with  ai allow read  it finds the right files itself
+  ai do TASK                 let the assistant work on a task; its changes land in a new idea you review
+  ai swarm TASK              several helpers split a task, work at once, and a checker combines their work
+  ai review [N]              several models review a proposal or your unsaved changes  [--models a,b] [--comment]
+  ai models | add | use      connect Ollama, LM Studio, llama.cpp, vLLM or a teammate's shared model
+  ai allow | deny WHAT       what the assistant may do here: read, edit, run CMD, propose
+  ai share                   lend your model to your team, encrypted; only members can use it, anonymously
+  assist title | explain | check      local AI: a save message, your changes in plain words, mistakes before saving
   assist prompt TEXT [--file PATH] [--changes] | pull MODEL | file PATH | summarize VERSION [BASE] | catchup [N] | resolve FILE | paraphrase TEXT | status | model NAME
   watch [--every SECONDS]    keep this project in sync until you stop it
   serve, register, connect, copy, send, update, admin, api   (lower-level forms)

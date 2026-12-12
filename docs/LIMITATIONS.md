@@ -55,6 +55,13 @@ If one person holds a third or more of all votes in validator mode and then disa
 
 Anonymous proofs grow by 64 bytes for each member, which is fine for teams of up to a few hundred people.
 
+## The assistant
+
+- Commands you allow the assistant to run, such as tests, run with your own rights on a copy of your files. They are not in a sandbox, so only allow commands you would run yourself.
+- A model on another computer, or one a teammate shares, sees the questions and code you send it. Shared models are encrypted on the way and limited to team members.
+- Ehiko speaks plain HTTP to model servers, so cloud models need a local gateway.
+- Small models follow the step-by-step format less reliably. A larger model gives better results for `ehiko ai do` and `ehiko ai swarm`.
+
 ## Backups
 
 - Ehiko keeps an encrypted backup of each project next to your identity, so deleting a project folder does not remove its history from the computer. To remove it completely, also delete its folder under `backups`, or set `EHIKO_BACKUP=off` before you start.

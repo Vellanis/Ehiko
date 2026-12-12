@@ -5,6 +5,8 @@ pub mod diff;
 pub mod identity;
 pub mod repo;
 pub mod backup;
+pub mod ai;
+pub mod json;
 pub mod ops;
 pub mod chain;
 pub mod actions;

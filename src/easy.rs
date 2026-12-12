@@ -405,6 +405,7 @@ const TEAM_SETTINGS: &[(&str, &str)] = &[
     ("host", "which computer orders the team's messages (HOST:PORT/KEY)"),
     ("ordering", "host: the host orders blocks · validators: vote holders agree, host is the fallback"),
     ("backup-hosts", "computers that take over if the host stays offline (HOST:PORT/KEY,…  --after 10m)"),
+    ("ai-model", "the AI model the team agreed on (anyone can still pick their own with  ehiko ai use)"),
 ];
 
 pub fn settings(a: &Args) -> Result<()> {
@@ -415,13 +416,13 @@ pub fn settings(a: &Args) -> Result<()> {
         let auditors = v.org.audit_round().map(|x| (x.accounts.join(", "), x.threshold)).unwrap_or(("(not set up)".into(), 0));
         println!("team settings — changing one takes {} from {}", plural(v.org.admin_threshold as usize, "vote"), group_label(&v.org.gov_group()));
         let host = if v.org.host == rem.server_pub { rem.server.clone() } else { v.org.host_address.clone() };
-        let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host}  (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }, if v.org.backup_hosts.is_empty() { "none".into() } else { format!("{} after {}", v.org.backup_hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), crate::chain::describe_wait(v.org.backup_after_secs)) }];
+        let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host}  (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }, if v.org.backup_hosts.is_empty() { "none".into() } else { format!("{} after {}", v.org.backup_hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), crate::chain::describe_wait(v.org.backup_after_secs)) }, if v.org.team_model.is_empty() { "none".into() } else { v.org.team_model.clone() }];
         for ((k, help), val) in TEAM_SETTINGS.iter().zip(vals.iter()) {
             println!("  {k:<14} {val:<28} {help}");
         }
         println!("\nyour settings (this computer only)");
         println!("  {:<14} {:<28} {}", "relay", rem.relay.clone().unwrap_or_else(|| "off".into()), "hides your network address from the host");
-        println!("  {:<14} {:<28} {}", "model", crate::assist::current_model(), "local AI model used by `ehiko assist`");
+        println!("  {:<14} {:<28} {}", "model", crate::ai::models::pick(None, Some(&v.org.team_model)).label(), "the AI model you use (change with  ehiko ai use NAME)");
         let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).unwrap_or_default();
         let vote = match client::where_is_my_vote(&r, &v) {
             Some(t) if t == me => "you keep it".to_string(),
@@ -443,8 +444,8 @@ pub fn settings(a: &Args) -> Result<()> {
             return Ok(());
         }
         "model" => {
-            crate::assist::set_model(value)?;
-            println!("the local helper now uses '{value}'");
+            crate::ai::models::set_default(value)?;
+            println!("you now use the AI model '{value}'");
             return Ok(());
         }
         "host" => {
@@ -487,6 +488,7 @@ pub fn settings(a: &Args) -> Result<()> {
             }
             GovOp::SetBackupHosts { hosts, after_secs: after }
         }
+        "ai-model" => GovOp::SetTeamModel { name: if value == "none" || value == "off" { String::new() } else { value.to_string() } },
         "unmask-needs" => {
             let accounts = v.org.audit_round().map(|x| x.accounts.clone()).ok_or_else(|| err!("set auditors first"))?;
             GovOp::SetAuditors { accounts, threshold: num()? }

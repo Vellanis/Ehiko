@@ -252,6 +252,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
             println!("{}", client::witness(&r, line.trim())?);
         }
         "assist" => crate::assist::run(a)?,
+        "ai" => crate::ai::run(a)?,
         other => match crate::guide::suggest(other) {
             Some(c) => bail!("unknown command '{other}' — did you mean  ehiko {c} ?  (all commands: ehiko help)"),
             None => bail!("unknown command '{other}' — try `ehiko help`, or ask:  ehiko ask \"what I want to do\""),

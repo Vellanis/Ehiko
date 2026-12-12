@@ -816,7 +816,7 @@ pub const COMMANDS: &[&str] = &[
     "start", "join", "host", "invite", "save", "share", "idea", "ideas", "changes", "compare", "record", "history", "undo", "discard", "branch", "switch", "combine", "move",
     "copy-change", "reverse", "sync", "propose", "review", "approve", "comment", "like", "admit", "votes", "vote", "settings", "config", "members", "access", "delegate",
     "validators", "validate", "vote-host", "password", "import-git", "export-git", "login", "logout", "recover", "recovery-code", "audit", "cover", "heads", "witness",
-    "assist", "ask", "conflicts", "keep", "ui", "upgrade", "journal", "sbom", "version", "help", "relay", "update", "show", "api", "status", "init", "diff", "commit",
+    "assist", "ai", "ask", "conflicts", "keep", "ui", "upgrade", "journal", "sbom", "version", "help", "relay", "update", "show", "api", "status", "init", "diff", "commit",
     "log", "checkout", "merge", "rebase", "cherry-pick", "revert", "clone", "pull", "push", "fetch", "watch", "serve", "register", "connect", "copy", "send", "admin",
     "release", "add", "bench", "practice", "peers", "restore", "ignore", "backups", "bring-back",
 ];

@@ -143,7 +143,39 @@ If Ehiko is not installed, the extension offers to download it. It only accepts 
 
 ## The assistant
 
-Ehiko can use a local AI model through [Ollama](https://ollama.com). The model runs on your own computer, so what you write stays there. The assistant makes suggestions and does not change anything by itself.
+Ehiko works with AI models that run on your own computer, so your code stays with you. It talks to [Ollama](https://ollama.com) and to servers with an OpenAI-compatible API, such as LM Studio, llama.cpp, vLLM, Jan or LocalAI. Answers appear as they are written, and Ollama keeps the model loaded between questions, so follow-up answers start faster.
+
+### Choosing a model
+
+`ehiko ai models` lists your model servers and what they offer. `ehiko ai add NAME URL` adds a server, for example `ehiko ai add lmstudio http://127.0.0.1:1234`. Ehiko finds out which kind of server it is. `ehiko ai use NAME` picks the model you use, and `--model NAME` picks one for a single command. `ehiko ai test` checks that it answers.
+
+A server on another computer receives your code unencrypted, so Ehiko only uses it if you add it with `--remote`. Ehiko speaks plain HTTP. To use a cloud model, run a local gateway such as LiteLLM and add its local address.
+
+The team can agree on one model with `ehiko settings ai-model NAME`, which goes through a vote like other team rules. Everyone uses that model unless they pick their own.
+
+### What the assistant may do
+
+In each project you decide what the assistant may do. Nothing is allowed until you allow it.
+
+- `ehiko ai allow read` lets it pick the files it needs to answer.
+- `ehiko ai allow edit` lets it change files. Its changes land in a new idea, and your own files stay as they are.
+- `ehiko ai allow run "cargo test"` lets it run that command to check its work. Commands run on a copy of your files. Only the commands you allow can run, without a shell.
+- `ehiko ai allow propose` lets it send its idea to the team for review, anonymously like any proposal.
+
+`ehiko ai deny ...` takes a permission back, and `ehiko ai permissions` shows them. In VS Code, the assistant panel has a switch for each.
+
+### Working with it
+
+- `ehiko ai ask "QUESTION"` answers questions about your project. With read permission, it finds the relevant files itself.
+- `ehiko ai do "TASK"` works on a task step by step: it reads, edits and runs the commands you allowed. You get a summary and the name of the new idea. Look at it with `ehiko compare @ IDEA`, try it with `ehiko switch IDEA`, or take it with `ehiko combine IDEA`.
+- `ehiko ai swarm "TASK"` splits a task between several helpers who work at the same time. A checker then combines their work and fixes what doesn't fit. `--helpers N` sets how many, and `--models a,b` lets different models take part.
+- `ehiko ai review [N]` lets each of your models review a proposal, or your unsaved changes, and say whether it would approve. `--comment` posts the result as your anonymous comment.
+
+### Sharing a model with the team
+
+A teammate with a strong computer can run `ehiko ai share` in the team's project. It prints a code, and others add the model with `ehiko ai add NAME CODE --shared`. Requests are encrypted and signed so that only members of the team can use the model, and the person sharing it can't tell which member asked. The person sharing it does see the questions and code that are sent, like any teammate could.
+
+### Smaller helpers
 
 - `ehiko assist title` suggests a save message for your changes.
 - `ehiko assist explain` describes your changes in plain words.
@@ -153,8 +185,7 @@ Ehiko can use a local AI model through [Ollama](https://ollama.com). The model r
 - `ehiko assist catchup` summarizes what the team did recently.
 - `ehiko assist resolve FILE` suggests how to combine overlapping changes.
 - `ehiko assist paraphrase TEXT` rewrites a comment so that your writing style does not give you away.
-- `ehiko assist prompt TEXT` asks the model anything, optionally with a file or your changes attached.
-- `ehiko assist pull MODEL` downloads a model, and `ehiko assist model NAME` chooses which one to use.
+- `ehiko assist pull MODEL` downloads a model through Ollama.
 
 ## Git
 

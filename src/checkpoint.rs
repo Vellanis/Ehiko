@@ -6,7 +6,7 @@ use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAGIC: &[u8; 4] = b"EHC7";
+const MAGIC: &[u8; 4] = b"EHC8";
 
 pub struct Checkpoint {
     pub height: u64,
@@ -169,6 +169,7 @@ pub fn encode_org(e: &mut Enc, o: &OrgState) {
         e.raw(k).str(a);
     }
     e.u32(o.backup_after_secs);
+    e.str(&o.team_model);
 }
 
 fn get_op(d: &mut Dec) -> Result<GovOp> {
@@ -249,6 +250,7 @@ pub fn decode_org(d: &mut Dec) -> Result<OrgState> {
         o.backup_hosts.push((k, d.str()?));
     }
     o.backup_after_secs = d.u32()?;
+    o.team_model = d.str()?;
     Ok(o)
 }
 
@@ -494,4 +496,23 @@ pub fn fingerprint(v: &View) -> String {
     out.push(format!("host {} {} {} consensus={} start={} delegations={:?} prev={:?} validators={:?}", h(&v.org.host), v.org.host_address, v.org.governance, v.org.consensus, v.org.epoch_start, v.org.delegations.values().collect::<Vec<_>>(), v.org.prev_delegations.values().collect::<Vec<_>>(), v.org.validators));
     out.push(format!("token key {}", h(&v.token_key)));
     out.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_team_model_survives_a_checkpoint() {
+        let mut o = OrgState::default();
+        o.team_model = "qwen2.5-coder:7b".into();
+        o.backup_after_secs = 600;
+        let mut e = Enc::new();
+        encode_org(&mut e, &o);
+        let bytes = e.finish();
+        let back = decode_org(&mut Dec::new(&bytes)).unwrap();
+        assert_eq!(back.team_model, "qwen2.5-coder:7b");
+        assert_eq!(back.backup_after_secs, 600);
+        assert_eq!(MAGIC, b"EHC8");
+    }
 }

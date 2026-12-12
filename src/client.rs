@@ -1784,9 +1784,13 @@ pub fn my_audit_share(r: &Repo, round: u64) -> Result<(u32, Scalar)> {
 }
 
 pub fn send(r: &mut Repo, to: Option<&str>) -> Result<(Submitted, String, Id)> {
+    let head = r.state.head.ok_or_else(|| err!("record something first"))?;
+    send_version(r, head, to)
+}
+
+pub fn send_version(r: &mut Repo, head: Id, to: Option<&str>) -> Result<(Submitted, String, Id)> {
     let v = action_view(r)?;
     let rem = require_remote(r)?;
-    let head = r.state.head.ok_or_else(|| err!("record something first"))?;
     let branch = to.map(|s| s.to_string()).unwrap_or_else(|| r.state.current.clone());
     if v.known_versions.contains(&head) && branch != "main" && v.branches.get(&branch) == Some(&head) {
         bail!("server/{branch} already has this");

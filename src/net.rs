@@ -128,6 +128,7 @@ pub enum Req {
     IssueTokens { pubkey: [u8; 32], epoch: u64, window: u64, blinded: Vec<[u8; 32]>, sig: [u8; 64] },
     Consensus { msg: Vec<u8> },
     Mesh { msg: Vec<u8> },
+    Model { msg: Vec<u8> },
 }
 
 pub fn token_request_message(pubkey: &[u8; 32], epoch: u64, window: u64, blinded: &[[u8; 32]]) -> Vec<u8> {
@@ -152,6 +153,7 @@ pub enum Resp {
     Head { height: u64, block: Option<Vec<u8>> },
     Tokens { evaluated: Vec<[u8; 32]>, c: [u8; 32], z: [u8; 32] },
     Mesh(Vec<u8>),
+    Model(Vec<u8>),
 }
 
 impl Req {
@@ -195,6 +197,9 @@ impl Req {
             Req::Mesh { msg } => {
                 e.u8(11).bytes(msg);
             }
+            Req::Model { msg } => {
+                e.u8(12).bytes(msg);
+            }
         }
         e.finish()
     }
@@ -224,6 +229,7 @@ impl Req {
             }
             10 => Req::Consensus { msg: d.bytes()? },
             11 => Req::Mesh { msg: d.bytes()? },
+            12 => Req::Model { msg: d.bytes()? },
             k => bail!("unknown request {k}"),
         };
         d.finish()?;
@@ -277,6 +283,9 @@ impl Resp {
             Resp::Mesh(b) => {
                 e.u8(9).bytes(b);
             }
+            Resp::Model(b) => {
+                e.u8(10).bytes(b);
+            }
         }
         e.finish()
     }
@@ -310,6 +319,7 @@ impl Resp {
                 Resp::Tokens { evaluated, c: d.arr32()?, z: d.arr32()? }
             }
             9 => Resp::Mesh(d.bytes()?),
+            10 => Resp::Model(d.bytes()?),
             k => bail!("unknown response {k}"),
         };
         d.finish()?;

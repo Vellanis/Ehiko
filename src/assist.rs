@@ -3,18 +3,7 @@ use crate::diff::has_conflict_markers;
 use crate::repo::Repo;
 use crate::util::Result;
 use crate::{bail, err};
-use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
-
-fn endpoint() -> Result<String> {
-    let addr = std::env::var("EHIKO_OLLAMA").unwrap_or_else(|_| "127.0.0.1:11434".into());
-    let loopback = addr.to_socket_addrs().map(|mut it| it.all(|a| a.ip().is_loopback())).unwrap_or(false);
-    if !loopback && std::env::var("EHIKO_OLLAMA_ALLOW_REMOTE").is_err() {
-        bail!("refusing to send plaintext to non-local model at {addr} (set EHIKO_OLLAMA_ALLOW_REMOTE=1 to override)");
-    }
-    Ok(addr)
-}
 
 pub fn json_escape(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
@@ -70,61 +59,9 @@ pub fn json_string_field(body: &str, field: &str) -> Option<String> {
     None
 }
 
-fn dechunk(body: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut rest = body;
-    loop {
-        let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") else { break };
-        let size = usize::from_str_radix(std::str::from_utf8(&rest[..pos]).unwrap_or("0").trim(), 16).unwrap_or(0);
-        if size == 0 {
-            break;
-        }
-        let start = pos + 2;
-        if start + size > rest.len() {
-            break;
-        }
-        out.extend_from_slice(&rest[start..start + size]);
-        rest = &rest[(start + size + 2).min(rest.len())..];
-    }
-    out
-}
-
 pub fn generate(prompt: &str) -> Result<String> {
-    let addr = endpoint()?;
-    let model = current_model();
-    let body = format!("{{\"model\":{},\"prompt\":{},\"stream\":false}}", json_escape(&model), json_escape(prompt));
-    let mut s = TcpStream::connect(&addr).map_err(|_| err!("no local model at {addr} — start Ollama (`ollama serve`) or set EHIKO_OLLAMA"))?;
-    s.set_read_timeout(Some(Duration::from_secs(300)))?;
-    write!(s, "POST /api/generate HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
-    let mut resp = Vec::new();
-    let mut buf = [0u8; 16384];
-    loop {
-        match s.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => resp.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) if !resp.is_empty() && matches!(e.kind(), std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset) => break,
-            Err(e) => return Err(e.into()),
-        }
-    }
-    interpret_reply(&resp, &model)
-}
-
-pub fn interpret_reply(resp: &[u8], model: &str) -> Result<String> {
-    let split = resp.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| err!("bad reply from model"))?;
-    let head = String::from_utf8_lossy(&resp[..split]).to_lowercase();
-    let raw = &resp[split + 4..];
-    let body = if head.contains("transfer-encoding: chunked") { dechunk(raw) } else { raw.to_vec() };
-    let text = String::from_utf8_lossy(&body);
-    let status = head.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("").to_string();
-    if status != "200" {
-        let why = json_string_field(&text, "error").unwrap_or_else(|| text.trim().chars().take(200).collect());
-        if why.contains("not found") {
-            bail!("the model '{model}' isn't installed in Ollama — run `ollama pull {model}`, or pick one listed by `ollama list` with `ehiko settings model NAME`");
-        }
-        bail!("model returned HTTP {status}: {why}");
-    }
-    json_string_field(&text, "response").map(|s| s.trim().to_string()).ok_or_else(|| err!("model reply had no response field"))
+    let m = crate::ai::default_model();
+    crate::ai::models::ask(&m, "", prompt, &crate::ai::models::Opts { temperature: 0.3, json: false, max_tokens: 2048 })
 }
 
 pub fn draft_title(r: &Repo) -> Result<(String, String)> {
@@ -235,20 +172,6 @@ pub fn catchup(r: &Repo, n: usize) -> Result<String> {
     ))
 }
 
-fn ollama_get(path: &str) -> Result<String> {
-    let addr = endpoint()?;
-    let sock = addr.to_socket_addrs()?.next().ok_or_else(|| err!("can't find {addr}"))?;
-    let mut s = TcpStream::connect_timeout(&sock, Duration::from_millis(800)).map_err(|_| err!("Ollama isn't running"))?;
-    s.set_read_timeout(Some(Duration::from_secs(5)))?;
-    write!(s, "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n")?;
-    let mut resp = Vec::new();
-    let _ = s.read_to_end(&mut resp);
-    let split = resp.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| err!("bad reply from Ollama"))?;
-    let head = String::from_utf8_lossy(&resp[..split]).to_lowercase();
-    let raw = &resp[split + 4..];
-    Ok(String::from_utf8_lossy(&if head.contains("transfer-encoding: chunked") { dechunk(raw) } else { raw.to_vec() }).to_string())
-}
-
 pub fn prompt(text: &str, file: Option<&str>, changes: Option<&Repo>) -> Result<String> {
     if text.trim().is_empty() {
         bail!("write what you want the model to do");
@@ -271,34 +194,29 @@ pub fn prompt(text: &str, file: Option<&str>, changes: Option<&Repo>) -> Result<
 }
 
 pub fn pull(model: &str) -> Result<()> {
-    let addr = endpoint()?;
+    let m = crate::ai::models::local(model);
+    let t = crate::ai::http::parse_url(&m.url)?;
     let body = format!("{{\"name\":{},\"stream\":false}}", json_escape(model));
-    let mut s = TcpStream::connect(&addr).map_err(|_| err!("Ollama isn't running"))?;
-    s.set_read_timeout(Some(Duration::from_secs(3600)))?;
-    write!(s, "POST /api/pull HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
-    let mut resp = Vec::new();
-    let _ = s.read_to_end(&mut resp);
-    let text = String::from_utf8_lossy(&resp).to_string();
-    let head = text.lines().next().unwrap_or("").to_string();
-    if !head.contains(" 200") {
-        let why = json_string_field(&text, "error").unwrap_or(head);
-        bail!("couldn't download {model}: {why}");
-    }
+    let r = crate::ai::http::request(&t, "POST", "/api/pull", &[], body.as_bytes(), Duration::from_secs(3600)).map_err(|_| err!("Ollama isn't running"))?;
+    let ok = r.ok();
+    let text = r.text()?;
     if let Some(e) = json_string_field(&text, "error") {
         bail!("couldn't download {model}: {e}");
+    }
+    if !ok {
+        bail!("couldn't download {model}");
     }
     Ok(())
 }
 
 pub fn status_json() -> String {
-    let model = current_model();
-    match ollama_get("/api/tags") {
-        Ok(body) => {
-            let models: Vec<String> = body.split("\"name\":").skip(1).filter_map(|x| json_string_field(&format!("{{\"n\":{x}"), "n")).collect();
-            let installed = models.iter().any(|m| m == &model || m.split(':').next() == Some(model.as_str()));
-            format!("{{\"running\":true,\"model\":{},\"installed\":{installed},\"models\":[{}]}}", json_escape(&model), models.iter().map(|m| json_escape(m)).collect::<Vec<_>>().join(","))
+    let m = crate::ai::default_model();
+    match crate::ai::models::available(&m) {
+        Ok(models) => {
+            let installed = models.iter().any(|x| x == &m.model || x.split(':').next() == Some(m.model.as_str()));
+            format!("{{\"running\":true,\"model\":{},\"installed\":{installed},\"models\":[{}],\"label\":{}}}", json_escape(&m.model), models.iter().map(|x| json_escape(x)).collect::<Vec<_>>().join(","), json_escape(&m.label()))
         }
-        Err(e) => format!("{{\"running\":false,\"model\":{},\"installed\":false,\"models\":[],\"error\":{}}}", json_escape(&model), json_escape(&e.to_string())),
+        Err(e) => format!("{{\"running\":false,\"model\":{},\"installed\":false,\"models\":[],\"label\":{},\"error\":{}}}", json_escape(&m.model), json_escape(&m.label()), json_escape(&e.to_string())),
     }
 }
 
@@ -402,33 +320,16 @@ pub fn run(a: &Args) -> Result<()> {
 }
 
 pub fn current_model() -> String {
-    if let Ok(m) = std::env::var("EHIKO_MODEL") {
-        return m;
-    }
-    std::fs::read_to_string(crate::identity::home().join("model")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "llama3.2".into())
+    crate::ai::default_model().model
 }
 
 pub fn set_model(name: &str) -> Result<()> {
-    std::fs::create_dir_all(crate::identity::home())?;
-    std::fs::write(crate::identity::home().join("model"), name)?;
-    Ok(())
+    crate::ai::models::set_default(name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
-
-    #[test]
-    fn explains_missing_model() {
-        let r = b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n\r\n{\"error\":\"model \\\"llama3.2\\\" not found, try pulling it first\"}";
-        let e = interpret_reply(r, "llama3.2").unwrap_err().0;
-        assert!(e.contains("ollama pull llama3.2"), "{e}");
-        let r = b"HTTP/1.1 500 Internal Server Error\r\n\r\n{\"error\":\"out of memory\"}";
-        assert!(interpret_reply(r, "x").unwrap_err().0.contains("HTTP 500: out of memory"));
-        let r = b"HTTP/1.1 200 OK\r\n\r\n{\"response\":\"hi\"}";
-        assert_eq!(interpret_reply(r, "x").unwrap(), "hi");
-    }
 
     #[test]
     fn json_roundtrip() {
@@ -436,44 +337,5 @@ mod tests {
         let j = format!("{{\"model\":\"x\",\"response\":{},\"done\":true}}", json_escape(s));
         assert_eq!(json_string_field(&j, "response").unwrap(), s);
         assert_eq!(json_string_field("{\"response\":\"caf\\u00e9\"}", "response").unwrap(), "café");
-    }
-
-    #[test]
-    fn talks_to_a_local_model_server() {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = l.local_addr().unwrap().to_string();
-        let h = std::thread::spawn(move || {
-            let (mut c, _) = l.accept().unwrap();
-            let mut got = Vec::new();
-            let mut buf = vec![0u8; 65536];
-            loop {
-                let n = c.read(&mut buf).unwrap();
-                got.extend_from_slice(&buf[..n]);
-                let text = String::from_utf8_lossy(&got).to_string();
-                if let Some(i) = text.find("\r\n\r\n") {
-                    let len = text.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
-                    if got.len() >= i + 4 + len || n == 0 {
-                        break;
-                    }
-                }
-                if n == 0 {
-                    break;
-                }
-            }
-            let req = String::from_utf8_lossy(&got).to_string();
-            let body = "{\"response\":\"TITLE: Fix the parser\\nDESCRIPTION: Handles empty input.\",\"done\":true}";
-            let chunked = format!("{:x}\r\n{body}\r\n0\r\n\r\n", body.len());
-            write!(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunked}").unwrap();
-            let _ = c.shutdown(std::net::Shutdown::Write);
-            req
-        });
-        unsafe { std::env::set_var("EHIKO_OLLAMA", &addr) };
-        let out = generate("hello").unwrap();
-        let req = h.join().unwrap();
-        assert!(req.contains("\"stream\":false"));
-        assert!(out.starts_with("TITLE: Fix the parser"));
-        unsafe { std::env::set_var("EHIKO_OLLAMA", "8.8.8.8:11434") };
-        assert!(generate("x").unwrap_err().0.contains("refusing"));
-        unsafe { std::env::remove_var("EHIKO_OLLAMA") };
     }
 }

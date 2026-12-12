@@ -1,5 +1,6 @@
 mod common;
 use common::*;
+use std::time::{Duration, Instant};
 
 #[test]
 fn team_end_to_end() {
@@ -202,8 +203,24 @@ fn team_end_to_end() {
     let o = e.run("carol", "carol-proj", &["comment", &p2, "lol this is totally fine imo!!!", "--paraphrase"]);
     c.check("paraphrase is shown, not posted, without --yes", o.contains("re-run with --yes"), &o);
     let o = e.run_env("carol", "carol-proj", &["assist", "paraphrase", "hi"], &[("EHIKO_OLLAMA", "8.8.8.8:11434")]);
-    c.check("plaintext never sent to a remote model", o.contains("refusing"), &o);
+    c.check("plaintext never sent to a remote model", o.contains("another computer") && o.contains("--remote"), &o);
+    let port = free_port();
+    let share_addr = format!("127.0.0.1:{port}");
+    let sh = e.spawn("carol", "carol-proj", &["ai", "share", "--port", &port.to_string(), "--public", &share_addr], "share.log");
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) && !e.read("share.log").contains("--shared") && !e.exited(sh) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = e.read("share.log");
+    let code = log.split_whitespace().find(|w| w.starts_with(&share_addr)).unwrap_or("").to_string();
+    c.check("a member shares a model with a code", code.len() > share_addr.len() + 60, &log);
     e.extra.clear();
+    let o = e.run("bob", "bob-proj", &["ai", "add", "carols", &code, "--shared"]);
+    c.check("a teammate adds the shared model", o.contains("added carols"), &o);
+    let o = e.run("bob", "bob-proj", &["ai", "test", "carols"]);
+    c.check("the shared model answers a teammate over the encrypted link", o.contains("answered \"ready\""), &o);
+    let o = e.run("ops", ".", &["ai", "test", "carols"]);
+    c.check("outside the team's project it can't be used", !o.contains("answered"), &o);
 
     c.section("branches other than main, replies, liking proposals");
     e.run("carol", "carol-proj", &["update"]);
@@ -291,6 +308,23 @@ fn team_end_to_end() {
     c.check("chain continues after restart", !o.contains("FORK") && !o.contains("ehiko:"), &o);
     let o = e.run("bob", "bob-proj", &["review"]);
     c.check("history intact after restart", o.contains("RESULT: written by carol"), &o);
+
+    c.section("the assistant in a team");
+    e.extra.push(("EHIKO_OLLAMA".into(), mock_ollama()));
+    e.run("carol", "carol-proj", &["update"]);
+    let o = e.run("carol", "carol-proj", &["ai", "allow", "propose"]);
+    c.check("a member lets the assistant propose", o.contains("propose its idea to the team"), &o);
+    let o = e.run("carol", "carol-proj", &["ai", "do", "SCRIPT:newfile"]);
+    c.check("the assistant's idea is proposed to the team anonymously", o.contains("new idea: ai/scripted-newfile") && o.contains("proposed it to the team"), &o);
+    e.run("bob", "bob-proj", &["update"]);
+    let listed = e.run("bob", "bob-proj", &["review"]);
+    let n = listed.lines().find(|l| l.contains("Scripted newfile")).and_then(|l| l.trim().trim_start_matches('#').split_whitespace().next()).unwrap_or("1").to_string();
+    let o = e.run("bob", "bob-proj", &["ai", "review", &n, "--comment"]);
+    c.check("models review a teammate's proposal", o.contains("would approve") && o.contains("posted the summary"), &format!("{listed}\n{o}"));
+    e.run("bob", "bob-proj", &["update"]);
+    let o = e.run("bob", "bob-proj", &["review"]);
+    c.check("the AI review appears as an anonymous comment", o.contains("AI review"), &o);
+    e.extra.clear();
 
     c.finish();
 }

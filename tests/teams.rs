@@ -105,6 +105,13 @@ fn simple_teams_moving_hosts_and_git() {
     c.check("settings lists team and personal settings", o.contains("who-decides") && o.contains("admins") && o.contains("relay") && o.contains("model"), &o);
     let o = e.run("alice", "proj", &["settings", "who-decides", "everyone"]);
     c.check("the team can hand decisions to everyone", o.contains("done: team changes are decided by the whole team"), &o);
+    let o = e.run("alice", "proj", &["settings", "ai-model", "qwen2.5-coder:14b"]);
+    c.check("the team can agree on one AI model", o.contains("done: the team's AI model is qwen2.5-coder:14b"), &o);
+    let o = e.run("bob", "bob-proj", &["settings"]);
+    c.check("members see the team's model and use it by default", o.contains("ai-model") && o.contains("qwen2.5-coder:14b on this computer"), &o);
+    let o = e.run("bob", "bob-proj", &["ai", "use", "llama3.2"]);
+    let o2 = e.run("bob", "bob-proj", &["settings"]);
+    c.check("each member can still use their own model", o.contains("you now use") && o2.contains("llama3.2 on this computer"), &format!("{o}{o2}"));
     let o = e.run("bob", "bob-proj", &["settings", "votes-needed", "2"]);
     c.check("a non-admin member can now vote on team rules", o.contains("done: team changes need 2 votes"), &o);
     e.run("carol", ".", &["join", &inv1, "--account", "carol", "--no-wait"]);

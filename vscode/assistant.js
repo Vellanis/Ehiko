@@ -35,7 +35,7 @@ function keep() { vscode.setState(draft); }
 function el(t, a, ...k) { const e = document.createElement(t); for (const [x, y] of Object.entries(a || {})) { if (y === undefined || y === null || y === false) continue; if (x === "on") for (const [ev, f] of Object.entries(y)) e.addEventListener(ev, f); else if (x === "text") e.textContent = y; else if (x === "value") e.value = y; else e.setAttribute(x, y === true ? "" : y); } for (const c of k.flat()) if (c != null && c !== false) e.append(c); return e; }
 function send(m) { vscode.postMessage(m); }
 function btn(label, opts) { return el("button", { class: opts.cls || "", title: opts.title, disabled: opts.disabled || !!busy, on: { click: opts.click } }, el("span", { text: label })); }
-const AREA = { prompt: "ask", file: "file", title: "changes", explain: "changes", check: "changes", resolve: "conflicts", summarize: "reviews", paraphrase: "reviews", catchup: "catchup", ask: "ask" };
+const AREA = { prompt: "ask", file: "file", title: "changes", explain: "changes", check: "changes", resolve: "conflicts", summarize: "reviews", paraphrase: "reviews", review: "reviews", catchup: "catchup", ask: "ask", do: "agent", swarm: "agent" };
 let where = null;
 function task(kind, extra, label) { busy = label; where = AREA[kind]; result = null; render(); send({ type: "task", kind, ...(extra || {}) }); }
 function slot(area) { return where === area ? card() : null; }
@@ -61,8 +61,12 @@ function card() {
   if (!result) return null;
   if (result.error) return el("div", { class: "card err", role: "status" }, el("h3", { text: result.title || "That didn't work" }), el("pre", { text: result.error }));
   if (result.kind === "paraphrase") return el("div", { class: "card", role: "status" }, el("h3", { text: "Rewritten · edit it above, then post" }));
+  const idea = result.idea;
   return el("div", { class: "card", role: "status" }, el("h3", { text: result.title }), el("pre", { text: result.text }),
-    el("div", { class: "links" }, el("a", { text: "Copy", on: { click: () => send({ type: "copy", text: result.text }) } }), result.kind === "title" ? el("a", { text: "Go to Your work", on: { click: () => send({ type: "run", command: "ehiko.work.focus" }) } }) : null));
+    el("div", { class: "links" }, el("a", { text: "Copy", on: { click: () => send({ type: "copy", text: result.text }) } }), result.kind === "title" ? el("a", { text: "Go to Your work", on: { click: () => send({ type: "run", command: "ehiko.work.focus" }) } }) : null,
+      idea ? el("a", { text: "See the change", on: { click: () => send({ type: "idea", how: "compare", name: idea }) } }) : null,
+      idea ? el("a", { text: "Switch to it", on: { click: () => send({ type: "idea", how: "switch", name: idea }) } }) : null,
+      idea ? el("a", { text: "Take it", on: { click: () => send({ type: "idea", how: "combine", name: idea }) } }) : null));
 }
 function render() {
   const app = document.getElementById("app");
@@ -74,9 +78,10 @@ function render() {
     const old = !!st.old;
     app.replaceChildren(el("div", { class: "welcome" },
       checking ? el("div", { class: "think" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", { text: "Checking…" })) : null,
-      st.error && !checking ? el("div", { class: "card err", role: "status" }, el("h3", { text: old ? "Update ehiko" : "Couldn't reach Ollama" }), el("pre", { text: old ? st.error : st.error + "\\n\\nIf Ollama is installed, start it (open the Ollama app, or run  ollama serve) and check again." })) : null,
-      old ? null : el("p", { text: "Local AI with Ollama. Nothing leaves your computer." }),
-      old ? null : el("p", {}, "Get it at ollama.com, then run ", el("code", { text: "ollama pull " + (st.model || "llama3.2") })),
+      st.error && !checking ? el("div", { class: "card err", role: "status" }, el("h3", { text: old ? "Update ehiko" : "Couldn't reach your model" }), el("pre", { text: old ? st.error : st.error + "\\n\\nIf Ollama is installed, start it (open the Ollama app, or run  ollama serve) and check again. LM Studio, llama.cpp and vLLM work too: add them below." })) : null,
+      old ? null : el("p", { text: "Local AI on your own computer. Your code stays with you." }),
+      old ? null : el("p", {}, "Get Ollama at ollama.com, then run ", el("code", { text: "ollama pull " + (st.model || "llama3.2") })),
+      old ? null : btn("Add a model server…", { cls: "secondary", title: "LM Studio, llama.cpp, vLLM, another Ollama, or a teammate's shared model", click: () => send({ type: "addServer" }) }),
       old ? btn("Download the latest ehiko", { click: () => send({ type: "run", command: "ehiko.download" }) }) : null,
       old ? btn("Build it from source", { cls: "secondary", click: () => send({ type: "run", command: "ehiko.installFromSource" }) }) : null,
       old ? btn("Choose which ehiko to use…", { cls: "secondary", click: () => send({ type: "run", command: "ehiko.setPath" }) }) : null,
@@ -84,12 +89,18 @@ function render() {
       btn("Copy the command", { cls: "secondary", click: () => send({ type: "copy", text: "ollama pull " + (st.model || "llama3.2") }) })));
     return;
   }
+  const ai = d.ai || {};
   const pick = el("select", { "aria-label": "Model", on: { change: e => send({ type: "model", name: e.target.value }) } });
+  const named = (ai.models || []);
   const names = st.models.length ? st.models : [st.model];
-  for (const m of names) pick.append(el("option", { value: m, text: m, selected: m === st.model || m.split(":")[0] === st.model }));
+  const usingNamed = named.some(m => m.name === ai.current);
+  for (const m of names) pick.append(el("option", { value: m, text: m, selected: !usingNamed && (m === st.model || m.split(":")[0] === st.model) }));
+  for (const m of named) pick.append(el("option", { value: m.name, text: m.label, selected: m.name === ai.current }));
+  pick.append(el("option", { value: "__add", text: "Add a model server…" }));
   pick.append(el("option", { value: "__pull", text: "Download another…" }));
-  pick.addEventListener("change", e => { if (e.target.value === "__pull") { e.stopImmediatePropagation(); send({ type: "pull" }); render(); } }, true);
-  kids.push(el("div", { class: "lead" }, el("span", { class: "dot on" }), el("span", { class: "muted", text: "Ollama · model" }), pick));
+  pick.addEventListener("change", e => { const v = e.target.value; if (v === "__pull" || v === "__add") { e.stopImmediatePropagation(); send({ type: v === "__pull" ? "pull" : "addServer" }); render(); } }, true);
+  kids.push(el("div", { class: "lead" }, el("span", { class: "dot on" }), el("span", { class: "muted", text: "Model" }), pick));
+  if (ai.team_model) kids.push(el("p", { class: "sub", text: "Your team agreed on " + ai.team_model + (ai.current_model === ai.team_model ? " (in use)" : "") }));
   if (!st.installed) kids.push(el("div", { class: "banner" }, el("p", {}, el("code", { text: st.model }), " isn't downloaded yet"), btn("Download " + st.model, { click: () => send({ type: "pull", name: st.model }) })));
   const s = d.state, t = s.team, n = s.changes.length + (d.unsaved || 0);
   if (d.file) {
@@ -122,7 +133,9 @@ function render() {
       for (const p of props) sel.append(el("option", { value: String(p.n), text: "#" + p.n + " " + p.title, selected: p.n === draft.n }));
       const area = el("textarea", { placeholder: "Write a comment…", "aria-label": "Comment", value: draft.comment, on: { input: e => { draft.comment = e.target.value; keep(); } } });
       kids.push(el("div", { class: "stack" }, sel,
-        btn("Summarize it for me", { cls: "secondary", title: "What the proposal does and what's worth checking", click: () => task("summarize", { n: draft.n }, "Reading the proposal") }),
+        el("div", { class: "pair", style: "margin-top:0" },
+          btn("Summarize it for me", { cls: "secondary", title: "What the proposal does and what's worth checking", click: () => task("summarize", { n: draft.n }, "Reading the proposal") }),
+          btn("Review with several models", { cls: "secondary", title: "Each of your models reviews it and says whether it would approve", click: () => task("review", { n: draft.n }, "Models are reviewing") })),
         area,
         el("div", { class: "pair", style: "margin-top:0" },
           btn("Rewrite", { cls: "secondary", title: "Rewrite it in a neutral style so your writing doesn't give you away", disabled: !draft.comment.trim(), click: () => task("paraphrase", { text: draft.comment }, "Rewriting your comment") }),
@@ -133,6 +146,24 @@ function render() {
   kids.push(el("h2", {}, el("span", { text: "Catch up" })));
   kids.push(btn("What changed lately?", { cls: "secondary", title: "A short summary of the latest saved versions", click: () => task("catchup", null, "Reading the history") }));
   kids.push(slot("catchup"));
+  const perm = ai.permissions || { read: false, edit: false, propose: false, run: [] };
+  kids.push(el("h2", {}, el("span", { text: "Let it work" })));
+  kids.push(el("p", { class: "sub", text: "What the assistant may do in this project" }));
+  const pchip = (label, key, title) => el("label", { class: "chip" + (perm[key] ? " on" : ""), title }, el("input", { type: "checkbox", checked: !!perm[key], disabled: !!busy, on: { change: e => send({ type: "perm", what: key, on: e.target.checked }) } }), el("span", { text: label }));
+  const runs = perm.run || [];
+  kids.push(el("div", { class: "chips" },
+    pchip("Read files", "read", "It picks the files it needs by itself"),
+    pchip("Edit in a new idea", "edit", "Changes land in a separate idea you can look at, switch to or take"),
+    pchip("Propose to the team", "propose", "It sends its idea for review, anonymously"),
+    ...runs.map(c => el("label", { class: "chip on", title: "Click to take back" }, el("input", { type: "checkbox", checked: true, disabled: !!busy, on: { change: () => send({ type: "perm", what: "run", cmd: c, on: false }) } }), el("span", { text: "Run: " + c }))),
+    el("a", { text: "Allow a command…", on: { click: () => send({ type: "allowRun" }) } })));
+  const goTask = kind => { if (draft.t && draft.t.trim()) task(kind, { q: draft.t }, kind === "swarm" ? "A swarm is working" : "Working on it"); };
+  const tq = el("textarea", { placeholder: perm.edit ? "Give it a task, like: add a test for the login form" : "Allow it to edit first, then give it a task", "aria-label": "Task", value: draft.t || "", on: { input: e => { draft.t = e.target.value; keep(); }, keydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); goTask("do"); } } } });
+  kids.push(el("div", { class: "stack" }, tq,
+    el("div", { class: "pair", style: "margin-top:0" },
+      btn("Do it", { disabled: !(draft.t || "").trim() || !perm.read, title: "Ctrl+Enter", click: () => goTask("do") }),
+      btn("Use a swarm", { cls: "secondary", disabled: !(draft.t || "").trim() || !perm.edit, title: "Several helpers split the task, work at once, and a checker combines their work", click: () => goTask("swarm") }))));
+  kids.push(slot("agent"));
   kids.push(el("h2", {}, el("span", { text: "Ask the model" })));
   const run = () => { if (draft.q.trim()) task("prompt", { q: draft.q, withFile: !!(draft.withFile && d.file), file: d.file, withChanges: !!(draft.withChanges && n) }, "Thinking"); };
   const q = el("textarea", { placeholder: "Ask anything, like: write tests for this", "aria-label": "Prompt", value: draft.q, on: { input: e => { draft.q = e.target.value; keep(); }, keydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } } } });
@@ -184,7 +215,8 @@ class AssistView {
   async loadStatus(force) {
     if (!force && this.status && Date.now() - this.checked < 30000) return this.status;
     const p = this.deps.pick();
-    const r = await this.deps.run(p ? p.root : process.cwd(), ["assist", "status"]);
+    const [r, a] = await Promise.all([this.deps.run(p ? p.root : process.cwd(), ["assist", "status"]), this.deps.run(p ? p.root : process.cwd(), ["ai", "--json"])]);
+    try { this.ai = JSON.parse((a.stdout || "").trim()); } catch (e) { this.ai = null; }
     let st = null;
     try { st = JSON.parse((r.stdout || "").trim()); } catch (e) { st = null; }
     if (!st) {
@@ -213,7 +245,7 @@ class AssistView {
       const r = path.relative(p.root, ed.document.uri.fsPath);
       if (r && !r.startsWith("..") && !path.isAbsolute(r) && !r.split(path.sep).includes(".ehiko")) file = r.split(path.sep).join("/");
     }
-    this.post({ type: "data", palette: d.palette ? d.palette() : null, status, state: p && p.state ? p.state : null, unsaved: p && d.unsaved ? d.unsaved(p) : 0, file });
+    this.post({ type: "data", palette: d.palette ? d.palette() : null, status, ai: this.ai || null, state: p && p.state ? p.state : null, unsaved: p && d.unsaved ? d.unsaved(p) : 0, file });
   }
 
   async onMessage(m) {
@@ -247,7 +279,45 @@ class AssistView {
       return this.refresh(true);
     }
     if (m.type === "model") {
-      await d.run(p.root, ["assist", "model", m.name]);
+      await d.run(p.root, ["ai", "use", m.name]);
+      return this.refresh(true);
+    }
+    if (m.type === "addServer") {
+      const url = await vscode.window.showInputBox({ prompt: "Where the model server runs, or a teammate's share code", placeHolder: "http://127.0.0.1:1234  (LM Studio)   ·   http://127.0.0.1:8080  (llama.cpp)   ·   192.168.1.20:7290/KEY" });
+      if (!url) return this.refresh(true);
+      const name = await vscode.window.showInputBox({ prompt: "A short name for it", value: /\/[0-9a-f]{64}$/i.test(url.trim()) ? "team" : /:1234/.test(url) ? "lmstudio" : /:8080/.test(url) ? "llamacpp" : "server" });
+      if (!name) return this.refresh(true);
+      let r = await d.run(p.root, ["ai", "add", name.trim().replace(/\s+/g, "-"), url.trim()]);
+      if (!r.ok && /another computer/.test(r.out || "")) {
+        const go = await vscode.window.showWarningMessage("That model runs on another computer, which would receive your code unencrypted. Use it anyway?", { modal: true }, "Use it");
+        if (go) r = await d.run(p.root, ["ai", "add", name.trim().replace(/\s+/g, "-"), url.trim(), "--remote"]);
+      }
+      if (!r.ok) vscode.window.showErrorMessage((r.out || "").replace(/^ehiko:\s*/, "").split("\n")[0]);
+      else {
+        await d.run(p.root, ["ai", "use", name.trim().replace(/\s+/g, "-")]);
+        vscode.window.setStatusBarMessage(`$(check) ehiko: added ${name}`, 4000);
+      }
+      return this.refresh(true);
+    }
+    if (m.type === "perm") {
+      const r = await d.run(p.root, ["ai", m.on ? "allow" : "deny", m.what, ...(m.cmd ? [m.cmd] : [])]);
+      if (!r.ok) vscode.window.showErrorMessage((r.out || "").replace(/^ehiko:\s*/, "").split("\n")[0]);
+      return this.refresh(true);
+    }
+    if (m.type === "allowRun") {
+      const cmd = await vscode.window.showInputBox({ prompt: "A command the assistant may run to check its work. It runs on a copy of your files.", placeHolder: "cargo test   ·   npm test   ·   pytest" });
+      if (!cmd) return;
+      const r = await d.run(p.root, ["ai", "allow", "run", cmd.trim()]);
+      if (!r.ok) vscode.window.showErrorMessage((r.out || "").replace(/^ehiko:\s*/, "").split("\n")[0]);
+      return this.refresh(true);
+    }
+    if (m.type === "idea") {
+      if (m.how === "compare") {
+        const r = await d.run(p.root, ["compare", "@", m.name]);
+        const doc = await vscode.workspace.openTextDocument({ content: r.stdout || r.out || "", language: "diff" });
+        return vscode.window.showTextDocument(doc, { preview: true });
+      }
+      await d.act(p, [m.how, m.name], m.how === "switch" ? "Switching" : "Combining");
       return this.refresh(true);
     }
     if (m.type === "comment") {
@@ -276,6 +346,19 @@ class AssistView {
       const r = await d.run(p.root, ["assist", "summarize", x.full, t.main_full || "-"]);
       return r.ok ? this.post({ type: "result", kind: m.kind, title: `#${x.n} ${x.title}`, text: r.stdout.trim() }) : fail(r);
     }
+    if (m.kind === "do" || m.kind === "swarm") {
+      if (d.saveEditors) await d.saveEditors(p);
+      const r = await d.run(p.root, ["ai", m.kind, m.q || ""]);
+      const text = (r.stdout || r.out || "").trim();
+      if (!r.ok) return fail(r);
+      const idea = (text.match(/in a new idea: (\S+)/) || [])[1] || null;
+      if (idea) await d.refreshAll();
+      return this.post({ type: "result", kind: m.kind, title: idea ? "Done · the change is in " + idea : "Done", text, idea });
+    }
+    if (m.kind === "review") {
+      const r = await d.run(p.root, ["ai", "review", String(m.n)]);
+      return r.ok ? this.post({ type: "result", kind: m.kind, title: "Model reviews", text: r.stdout.trim() }) : fail(r);
+    }
     if (m.kind === "resolve") {
       const r = await d.run(p.root, ["assist", "resolve", m.file]);
       if (!r.ok) return fail(r);
@@ -291,7 +374,7 @@ class AssistView {
       }
       return;
     }
-    const args = { prompt: ["assist", "prompt", m.q || "", ...(m.withFile && m.file ? ["--file", m.file] : []), ...(m.withChanges ? ["--changes"] : [])], file: ["assist", "file", m.file || ""], explain: ["assist", "explain"], check: ["assist", "check"], catchup: ["assist", "catchup", "15"], paraphrase: ["assist", "paraphrase", m.text || ""], ask: ["ask", m.q || ""] }[m.kind];
+    const args = { prompt: ["ai", "ask", m.q || "", ...(m.withFile && m.file ? ["--file", m.file] : []), ...(m.withChanges ? ["--changes"] : [])], file: ["assist", "file", m.file || ""], explain: ["assist", "explain"], check: ["assist", "check"], catchup: ["assist", "catchup", "15"], paraphrase: ["assist", "paraphrase", m.text || ""], ask: ["ask", m.q || ""] }[m.kind];
     if (!args) return;
     const r = await d.run(p.root, args);
     if (!r.ok) return fail(r);

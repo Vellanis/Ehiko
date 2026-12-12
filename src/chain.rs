@@ -125,6 +125,7 @@ pub enum GovOp {
     MoveHost { pubkey: [u8; 32], address: String },
     SetOrdering { consensus: bool },
     SetBackupHosts { hosts: Vec<([u8; 32], String)>, after_secs: u32 },
+    SetTeamModel { name: String },
 }
 
 impl GovOp {
@@ -166,6 +167,9 @@ impl GovOp {
                 }
                 e.u32(*after_secs);
             }
+            GovOp::SetTeamModel { name } => {
+                e.u8(10).str(name);
+            }
         }
         e.finish()
     }
@@ -191,6 +195,7 @@ impl GovOp {
                 }
                 GovOp::SetBackupHosts { hosts, after_secs: d.u32()? }
             }
+            10 => GovOp::SetTeamModel { name: d.str()? },
             k => bail!("unknown governance op {k}"),
         })
     }
@@ -215,6 +220,9 @@ impl GovOp {
                 } else {
                     format!("backup hosts {} take over after the host is offline for {}", hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), describe_wait(*after_secs))
                 }
+            }
+            GovOp::SetTeamModel { name } => {
+                if name.is_empty() { "no shared AI model for the team".into() } else { format!("the team's AI model is {name}") }
             }
         }
     }
@@ -626,6 +634,7 @@ pub struct OrgState {
     pub kem: BTreeMap<[u8; 32], Vec<u8>>,
     pub backup_hosts: Vec<([u8; 32], String)>,
     pub backup_after_secs: u32,
+    pub team_model: String,
 }
 
 pub const EVERYONE: &str = "everyone";
@@ -989,6 +998,11 @@ impl OrgState {
                     }
                 }
             }
+            GovOp::SetTeamModel { name } => {
+                if name.len() > 120 || name.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                    bail!("a model name is one word of up to 120 characters, like qwen2.5-coder:14b");
+                }
+            }
         }
         Ok(())
     }
@@ -1108,8 +1122,33 @@ impl OrgState {
                 self.backup_hosts = hosts.clone();
                 self.backup_after_secs = *after_secs;
             }
+            GovOp::SetTeamModel { name } => self.team_model = name.clone(),
         }
         self.applied_ops.push((height, op));
         self.epoch += 1;
+    }
+}
+
+#[cfg(test)]
+mod team_model_tests {
+    use super::*;
+
+    #[test]
+    fn team_model_votes_round_trip_and_check_names() {
+        for name in ["qwen2.5-coder:14b", ""] {
+            let op = GovOp::SetTeamModel { name: name.to_string() };
+            let bytes = op.encode();
+            let back = GovOp::decode(&mut Dec::new(&bytes)).unwrap();
+            assert_eq!(back.encode(), bytes);
+            assert_eq!(back.id(), op.id());
+        }
+        assert_eq!(GovOp::SetTeamModel { name: "llama3.2".into() }.describe(), "the team's AI model is llama3.2");
+        assert_eq!(GovOp::SetTeamModel { name: String::new() }.describe(), "no shared AI model for the team");
+        let org = OrgState::default();
+        assert!(org.check_op(&GovOp::SetTeamModel { name: "llama3.2".into() }).is_ok());
+        assert!(org.check_op(&GovOp::SetTeamModel { name: "two words".into() }).is_err());
+        assert!(org.check_op(&GovOp::SetTeamModel { name: "x".repeat(121) }).is_err());
+        assert!(org.check_op(&GovOp::SetTeamModel { name: "bad\nname".into() }).is_err());
+        assert_ne!(GovOp::SetTeamModel { name: "a".into() }.id(), GovOp::SetTeamModel { name: "b".into() }.id());
     }
 }

@@ -94,8 +94,17 @@ Words in capitals are things you fill in. Words in square brackets are optional.
 
 ## Assistant
 
-These commands use a local model through Ollama.
+These commands use AI models on your own computer, through Ollama or an OpenAI-compatible server such as LM Studio, llama.cpp or vLLM.
 
+- `ehiko ai` shows the model you use and what the assistant may do in this project.
+- `ehiko ai ask "QUESTION" [--file PATH] [--changes]` answers questions about your project.
+- `ehiko ai do "TASK" [--steps N]` works on a task. Its changes land in a new idea.
+- `ehiko ai swarm "TASK" [--helpers N] [--models a,b]` splits a task between helpers who work at once, and a checker combines their work.
+- `ehiko ai review [N] [--models a,b] [--comment]` lets several models review a proposal or your unsaved changes.
+- `ehiko ai allow read | edit | run "COMMAND" | propose` sets what the assistant may do here, and `ehiko ai deny ...` takes it back. `ehiko ai permissions` shows them.
+- `ehiko ai models` lists your model servers. `ehiko ai add NAME URL [--kind ollama|openai] [--model M] [--remote] [--key-env VAR]` adds one, `ehiko ai remove NAME` removes it, and `ehiko ai use NAME` picks the one you use. `ehiko ai test [NAME]` checks it answers.
+- `ehiko ai share [--port P] [--public ADDRESS]` lends your model to your team. Teammates add it with `ehiko ai add NAME CODE --shared`.
+- `ehiko settings ai-model NAME` proposes one model for the whole team.
 - `ehiko assist title` suggests a save message.
 - `ehiko assist explain` explains your changes in plain words.
 - `ehiko assist check` looks for mistakes before you save.
@@ -104,9 +113,8 @@ These commands use a local model through Ollama.
 - `ehiko assist catchup [N]` summarizes the team's recent work.
 - `ehiko assist resolve FILE` suggests how to combine overlapping changes.
 - `ehiko assist paraphrase "TEXT"` rewrites text so your writing style is harder to recognize.
-- `ehiko assist prompt "TEXT" [--file PATH] [--changes]` asks the model anything.
-- `ehiko assist status` shows whether Ollama is running and which models you have.
-- `ehiko assist pull MODEL` downloads a model, and `ehiko assist model NAME` chooses one.
+- `ehiko assist status` shows whether your model is running and which models it offers.
+- `ehiko assist pull MODEL` downloads a model through Ollama.
 
 ## Less common
 

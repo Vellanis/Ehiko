@@ -93,7 +93,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node --check vscode/extension.js && node --check vscode/panels.js && node --check vscode/work.js && node --check vscode/assistant.js && node --check vscode/download.js && node vscode/check.js
+      - run: node --check vscode/extension.js && node --check vscode/panels.js && node --check vscode/work.js && node --check vscode/assistant.js && node --check vscode/download.js && node vscode/check.js && node vscode/test.js
       - run: sh vscode/package.sh
       - uses: actions/upload-artifact@v4
         with:

@@ -37,20 +37,21 @@ cargo test
 The unit tests check the cryptography against official test vectors and cover storage, diffs, merging, the policy rules, the peer network messages and more. The tests in the `tests/` folder start real Ehiko processes and act out complete scenarios:
 
 - `tests/adversarial.rs` uses modified clients and a dishonest host, and checks that honest members reject the tricks it tries.
-- `tests/teams.rs` covers hosting, joining, reviews, team votes, moving the host and Git import and export.
+- `tests/teams.rs` covers hosting, joining, reviews, team votes (including the team's AI model), moving the host and Git import and export.
 - `tests/consensus.rs` runs four validators and checks agreement, delegation, fallback and recovery.
 - `tests/tokens.rs` checks the anonymous token quotas and double-spend protection.
 - `tests/local.rs` runs the commands that work without a team.
 - `tests/easy.rs` covers presets, the guided start, invite codes, the browser page, relays and signed upgrades.
-- `tests/e2e.rs` runs a host, a relay and four members through the team features.
+- `tests/e2e.rs` runs a host, a relay and four members through the team features, including a shared AI model, an assistant that proposes its work and reviews by several models.
 - `tests/mesh.rs` checks that teammates on different networks find each other through the peer network.
 - `tests/restore.rs` checks going back to old versions, leaving files out and finding the right project folder.
 - `tests/startover.rs` checks starting a project in a folder that already has an `.ehiko` folder.
+- `tests/ai.rs` checks the assistant with a stand-in model: permissions, every tool it can use and its mistakes, paths outside the project, step and time limits, swarms, reviews by several models, OpenAI-compatible servers with keys and which model is used.
 - `tests/backup.rs` checks that Ehiko stays hidden from Git and that a deleted project comes back from its backup.
 
 Add `-- --nocapture` to see each check's result as it runs.
 
-To check the VS Code extension's page scripts, run `node vscode/check.js`.
+To check the VS Code extension, run `node vscode/check.js` and `node vscode/test.js`. The second one draws the assistant panel with sample data and checks what each button and switch does.
 
 ## Project rules
 

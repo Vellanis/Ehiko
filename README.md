@@ -40,7 +40,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
   <img src="docs/assets/screenshot-vscode.png" alt="The Ehiko panel in VS Code" width="634">
 </p>
 
-This is the Ehiko extension for VS Code. You type what you changed and press **Save**, review your teammates' changes, and switch between side ideas from one panel. The assistant uses an AI model that runs on your own computer, so your code stays with you.
+This is the Ehiko extension for VS Code. You type what you changed and press **Save**, review your teammates' changes, and switch between side ideas from one panel. The assistant uses AI models that run on your own computer, through Ollama, LM Studio, llama.cpp or vLLM, so your code stays with you. You decide what it may do in each project, and its changes land in a separate idea for you to review.
 
 ## How it works
 

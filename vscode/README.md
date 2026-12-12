@@ -32,7 +32,7 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
   <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/screenshot-vscode.png" alt="The Ehiko panel in VS Code" width="634">
 </p>
 
-Click the **E** icon in the activity bar to open Ehiko. Type what you changed and press **Save**, or use Ctrl+Enter. Your changes also appear in the Source Control panel with side-by-side diffs. The assistant uses an AI model that runs on your own computer, so your code stays with you.
+Click the **E** icon in the activity bar to open Ehiko. Type what you changed and press **Save**, or use Ctrl+Enter. Your changes also appear in the Source Control panel with side-by-side diffs. The assistant uses AI models that run on your own computer, through Ollama, LM Studio, llama.cpp or vLLM, so your code stays with you. You choose what it may do in each project: read files, edit them in a separate idea, run the commands you allow, or propose its work to the team. It can also split a task between several helpers, let several models review a change, and use a model a teammate shares.
 
 ## How it works
 
