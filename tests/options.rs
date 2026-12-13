@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 fn source(path: &str) -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap().replace("\r\n", "\n")
 }
 
 fn rust_files(dir: &std::path::Path, out: &mut Vec<String>) {
@@ -13,7 +13,7 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<String>) {
         if p.is_dir() {
             rust_files(&p, out);
         } else if p.extension().is_some_and(|x| x == "rs") {
-            out.push(std::fs::read_to_string(&p).unwrap());
+            out.push(std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n"));
         }
     }
 }

@@ -600,7 +600,7 @@ fn every_lower_level_command_works() {
 }
 
 fn source(path: &str) -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap().replace("\r\n", "\n")
 }
 
 fn arms(src: &str, start: &str) -> Vec<String> {
