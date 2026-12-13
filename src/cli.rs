@@ -10,7 +10,7 @@ use std::path::PathBuf;
 const VALUE_FLAGS: &[&str] = &[
     "-m", "--message", "--desc", "-n", "--server", "--relay", "--account", "--to", "--groups", "--threshold",
     "--reason", "--model", "--listen", "--data", "--block-ms", "--org", "--on", "--group", "--key",
-    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into", "--models", "--steps", "--helpers", "--kind", "--key-env", "--budget", "--run-timeout",
+    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into", "--models", "--steps", "--helpers", "--kind", "--key-env", "--budget", "--run-timeout", "--delete", "--follow", "--needs",
 ];
 
 pub struct Args {

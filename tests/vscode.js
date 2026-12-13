@@ -1,5 +1,8 @@
 const Module = require("module");
 const assert = require("assert");
+const path = require("path");
+const fs = require("fs");
+const ext = path.join(__dirname, "..", "vscode");
 
 const calls = { input: [], warn: [], error: [], info: [], status: [], docs: [], commands: [] };
 const answers = { input: [], warn: [], quick: [] };
@@ -26,7 +29,7 @@ Module._load = function (req, ...rest) {
   if (req === "vscode") return fakeVscode;
   return load.call(this, req, ...rest);
 };
-const { AssistView, _test } = require("./assistant");
+const { AssistView, _test } = require(path.join(ext, "assistant"));
 
 class Node {
   constructor(tag) {
@@ -104,6 +107,12 @@ async function check(name, f) {
 }
 
 (async () => {
+  await check("the scripts inside each panel parse", async () => {
+    for (const name of ["work", "assistant", "panels"]) {
+      const t = require(path.join(ext, name))._test;
+      for (const key of ["JS", "COMMON_JS", "ORG_JS"]) if (t[key]) new Function(t[key]);
+    }
+  });
   console.log("== the assistant panel");
   await check("shows models, the team's choice and the permission switches", () => {
     const w = webview();
@@ -285,6 +294,22 @@ async function check(name, f) {
     assert.ok(ran.some(a => a.join(" ") === "assist status") && ran.some(a => a.join(" ") === "ai --json"));
     const d = posted.find(m => m.type === "data");
     assert.strictEqual(d.ai.current, "studio");
+  });
+
+  await check("every command in package.json is registered, and the reverse", async () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ext, "package.json"), "utf8"));
+    const js = fs.readdirSync(ext).filter(f => f.endsWith(".js")).map(f => fs.readFileSync(path.join(ext, f), "utf8")).join("\n");
+    const declared = pkg.contributes.commands.map(c => c.command);
+    const registered = [...js.matchAll(/cmd\("([^"]+)"/g)].map(m => m[1]);
+    const internal = [...js.matchAll(/command: \{ command: "([^"]+)"/g)].map(m => m[1]);
+    assert.deepStrictEqual(declared.filter(id => !registered.includes(id)), [], "declared but not registered");
+    assert.deepStrictEqual(registered.filter(id => !declared.includes(id) && !internal.includes(id)), [], "registered but not declared");
+    const refs = [];
+    for (const list of Object.values(pkg.contributes.menus)) for (const m of list) refs.push(m.command);
+    for (const k of pkg.contributes.keybindings || []) refs.push(k.command);
+    assert.deepStrictEqual([...new Set(refs.filter(r => !declared.includes(r)))], [], "menus or keys point to unknown commands");
+    const ran = [...js.matchAll(/executeCommand\("(ehiko\.[^"]+)"/g)].map(m => m[1]).filter(id => !id.endsWith(".focus"));
+    assert.deepStrictEqual(ran.filter(id => !registered.includes(id)), [], "the extension runs commands that don't exist");
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ", some failed" : ""}`);

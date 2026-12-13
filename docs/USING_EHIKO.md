@@ -92,6 +92,8 @@ ehiko comment 1 "Could we add a test?"
 ehiko like 1
 ```
 
+If main changes before your proposal is approved, `ehiko review` says so. Bring your work up to date with `ehiko move server/main`, then run `ehiko propose` again. The new version replaces the old proposal.
+
 Approvals, comments and likes don't carry your name. Members can check that they come from real members, and that nobody approved their own change or approved twice. Within one proposal, your comments keep the same pseudonym, so the conversation stays easy to follow without revealing who you are.
 
 A proposal joins the main version when it has as many approvals as the team's rules require.

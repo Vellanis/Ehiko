@@ -921,7 +921,12 @@ fn apply_action(r: &mut Repo, v: &mut View, h: u64, eid: Hash, a: &Action) -> Re
             let title = r.version(version)?.title;
             if branch == "main" {
                 v.needs_advance = true;
-                v.pending.retain(|q| q.version != *version);
+                let change = r.version(version)?.change;
+                let main = v.main;
+                v.pending.retain(|q| {
+                    let superseded = main.is_some_and(|m| !is_ancestor(r, &m, &q.version)) && r.version(&q.version).is_ok_and(|x| x.change == change);
+                    q.version != *version && !superseded
+                });
                 v.pending.push(Proposal { version: *version, height: h, groups: groups.clone(), entry: eid });
                 v.events.push((h, format!("proposal for main: {} \"{title}\"", vshort(version))));
             } else {

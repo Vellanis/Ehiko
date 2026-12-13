@@ -122,6 +122,41 @@ impl Env {
         s
     }
 
+    pub fn run_limited(&self, user: &str, cwd: &str, args: &[&str], env: &[(&str, &str)], limit: Duration) -> (Option<i32>, String) {
+        let mut c = self.command(user, cwd, args, None);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut so = child.stdout.take().unwrap();
+        let mut se = child.stderr.take().unwrap();
+        let a = std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = so.read_to_end(&mut v);
+            v
+        });
+        let b = std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = se.read_to_end(&mut v);
+            v
+        });
+        let start = Instant::now();
+        let code = loop {
+            if let Ok(Some(st)) = child.try_wait() {
+                break st.code();
+            }
+            if start.elapsed() > limit {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut s = String::from_utf8_lossy(&a.join().unwrap_or_default()).to_string();
+        s.push_str(&String::from_utf8_lossy(&b.join().unwrap_or_default()));
+        (code, s)
+    }
+
     pub fn spawn(&mut self, user: &str, cwd: &str, args: &[&str], log: &str) -> usize {
         let f = fs::File::create(self.path(log)).unwrap();
         let child = self.command(user, cwd, args, None).stdin(Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f).spawn().unwrap();

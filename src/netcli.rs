@@ -269,6 +269,9 @@ fn print_needs(r: &Repo, v: &View, p: &client::Proposal) -> Result<()> {
     for (g, need) in &ev.requirements.approvals {
         println!("  needs {need} approval{} from {g} — has {}", if *need == 1 { "" } else { "s" }, ev.counts.get(g).unwrap_or(&0));
     }
+    if ev.stale {
+        println!("  main has changed since this was proposed: the author runs  ehiko move server/main  and  ehiko propose  again");
+    }
     Ok(())
 }
 

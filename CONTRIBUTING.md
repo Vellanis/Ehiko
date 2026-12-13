@@ -46,12 +46,15 @@ The unit tests check the cryptography against official test vectors and cover st
 - `tests/mesh.rs` checks that teammates on different networks find each other through the peer network.
 - `tests/restore.rs` checks going back to old versions, leaving files out and finding the right project folder.
 - `tests/startover.rs` checks starting a project in a folder that already has an `.ehiko` folder.
+- `tests/commands.rs` runs every command at least once and checks that it works, using Git's names too. It reads the list of commands from the source code, so a new command without a test fails it. It also runs every command with wrong input and checks that none of them crashes or hangs.
+- `tests/options.rs` checks that every option and setting the code reads is used by a test, and that options which take a value are parsed as such. It then runs the options and settings that other tests don't reach.
+- `tests/workflows.rs` follows how people use Ehiko: a first day on your own, moving from Git, a week in a team of six, an older project after an upgrade, a crash in the middle of a save, two saves at once and a project with 3000 files.
 - `tests/ai.rs` checks the assistant with a stand-in model: permissions, every tool it can use and its mistakes, paths outside the project, step and time limits, swarms, reviews by several models, OpenAI-compatible servers with keys and which model is used.
 - `tests/backup.rs` checks that Ehiko stays hidden from Git and that a deleted project comes back from its backup.
 
 Add `-- --nocapture` to see each check's result as it runs.
 
-To check the VS Code extension, run `node vscode/check.js` and `node vscode/test.js`. The second one draws the assistant panel with sample data and checks what each button and switch does.
+To check the VS Code extension, run `node tests/vscode.js`. It checks that the scripts inside each panel parse, draws the assistant panel with sample data and checks what each button and switch does. It also checks that every command in package.json is registered.
 
 ## Project rules
 
