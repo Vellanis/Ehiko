@@ -16,7 +16,7 @@ fn start_with_an_existing_ehiko_folder() {
     e.write("p2/b.txt", "two");
     e.write("p2/.ehiko/leftover", "x");
     let o = e.run("al", "p2", &["start", "--preset", "just-me"]);
-    c.check("start works", e.exists("p2/.ehiko/keyring"), &o);
+    c.check("start works", e.exists("p2/.ehiko/format"), &o);
     c.check("the old folder is kept aside", e.exists("p2/.ehiko-unused/leftover"), &o);
     let o = e.run("al", "p2", &["changes"]);
     c.check("the folder put aside is not a change", o.contains("b.txt") && !o.contains(".ehiko-unused"), &o);
@@ -26,7 +26,7 @@ fn start_with_an_existing_ehiko_folder() {
     let home = e.path("hm/.ehiko");
     let o = e.run_env("al", "hm", &["start", "--preset", "just-me"], &[("EHIKO_HOME", home.to_str().unwrap())]);
     c.check("start explains the home folder", o.contains("home folder"), &o);
-    c.check("no project was made there", !e.exists("hm/.ehiko/keyring"), &o);
+    c.check("no project was made there", !e.exists("hm/.ehiko/format"), &o);
 
     c.finish();
 }

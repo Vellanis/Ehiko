@@ -11,10 +11,13 @@ This page explains Ehiko's commands in plain words. You only need the first two 
 | [Saving and going back](#saving-and-going-back) | Seeing changes and old versions |
 | [Branches](#branches) | Combining and moving work |
 | [Working with your team](#working-with-your-team) | Proposals, reviews and votes |
+| [Issues](#issues) | Bugs, tasks and ideas the team tracks |
+| [Checks](#checks) | Running the team's tests on proposals |
 | [Team rules and settings](#team-rules-and-settings) | Who decides and how |
 | [Moving or sharing the host](#moving-or-sharing-the-host) | Backup hosts, validators and relays |
 | [Git](#git) | Coming from Git or going back to it |
-| [Safety and upkeep](#safety-and-upkeep) | Backups, recovery and updates |
+| [Password, recovery and backups](#password-recovery-and-backups) | Protecting your identity and getting work back |
+| [Upkeep](#upkeep) | The journal and updates |
 | [Assistant](#assistant) | AI models on your own computer |
 | [Less common](#less-common) | Privacy extras and tools for experts |
 | [Referring to versions](#referring-to-versions) | How to name a version |
@@ -41,7 +44,6 @@ ehiko switch main                 # go back to the main version
 | `ehiko sync` | Brings in your team's latest work. |
 | `ehiko conflicts` | Shows places where two changes edited the same lines, side by side. |
 | `ehiko keep mine` / `theirs` / `both` | Picks which version to keep where changes overlap. |
-| `ehiko ui` | Opens these actions in your browser. |
 | `ehiko ask "QUESTION"` | Suggests the command for what you want to do. It doesn't run it. |
 | `ehiko practice` | Makes a small sample project where you can try things safely. |
 
@@ -61,7 +63,7 @@ ehiko join CODE         # a teammate joins with that code
 | `ehiko invite [--hours N]` | Prints a short code, such as `tiger-maple-river-4821`, that teammates use to join. The code expires after N hours. If nobody hosts the team yet, this computer starts hosting in the background. |
 | `ehiko join CODE [FOLDER]` | Joins a team with a code. A member then lets you in, and your copy of the project appears in FOLDER. |
 | `ehiko admit NAME [GROUPS]` | Lets in someone who ran `ehiko join`. You can also put them in groups, such as `admins`. |
-| `ehiko host` | Lets teammates reach this computer, so it keeps the team's encrypted history. |
+| `ehiko host` | Lets teammates reach this computer, so it keeps the team's history. |
 | `ehiko host --background` / `--stop` | Starts hosting in the background, or stops it. |
 | `ehiko host --relay ADDRESS` | Hosts through a relay, for teammates outside your network. |
 
@@ -76,6 +78,10 @@ ehiko join CODE         # a teammate joins with that code
 | `ehiko record --desc "TEXT"` | Adds a longer description to the version. |
 | `ehiko history` | Lists your past versions, newest first. |
 | `ehiko show [VERSION] FILE` | Prints a file as it was in an older version. |
+| `ehiko search TEXT` | Finds text in your files and shows each line with its file and line number. Add `--path FOLDER` to look in one place, or `--case` to match capitals. |
+| `ehiko search TEXT --history` | Lists the saves that added or removed lines with that text. |
+| `ehiko search TEXT --in-version VERSION` | Looks in an older version instead of your files. |
+| `ehiko blame FILE` | Shows which save last changed each line of a file. Saves carry no names, so it shows the save and its message. |
 | `ehiko discard [FILES]` | Throws away edits you haven't saved. Without file names, it throws away all of them. |
 | `ehiko restore VERSION [FILES]` | Puts files back to how they were in an older version. You then save them as a new version. |
 | `ehiko ignore PATTERN` | Tells Ehiko to leave matching files alone, such as `*.log`. The patterns live in `.ehikoignore`. |
@@ -97,12 +103,13 @@ A branch is a separate line of work. Ideas are branches too.
 
 ## Working with your team
 
-When you save on a team, your version becomes a proposal. Teammates review it, and once it has enough approvals it becomes part of the main version. Approvals, comments and likes are anonymous.
+When you save on a team, your version becomes a proposal. Teammates review it, and once it has enough approvals it becomes part of the main version. Approvals, comments, likes and check results are anonymous.
 
 ```sh
 ehiko review                    # see proposals, numbered
 ehiko approve 1                 # approve proposal 1
 ehiko comment 1 "Nice, thanks"  # comment on it
+ehiko comment 1 "Typo" --file README.md --line 12   # comment on one line
 ```
 
 | Command | What it does |
@@ -111,12 +118,55 @@ ehiko comment 1 "Nice, thanks"  # comment on it
 | `ehiko approve N` | Approves proposal number N. |
 | `ehiko approve N --group GROUP` | Approves on behalf of one of your groups, when the rules ask for an approval from that group. |
 | `ehiko comment N "TEXT"` | Comments on proposal number N. Within one proposal, your comments share one pseudonym. |
+| `ehiko comment N "TEXT" --file PATH --line L` | Comments on one line of a file in proposal N. |
+| `ehiko resolve c:ID` | Marks a comment thread as done. The ids, such as `c:1a2b3c4d`, are in `ehiko review`. Add `--reopen` to open it again. |
 | `ehiko like N` | Likes proposal number N. |
 | `ehiko propose` | Proposes your work for the main version. `ehiko save` and `ehiko share` do this for you. |
 | `ehiko members` | Lists the people and groups in the team. |
 | `ehiko access [--export FILE.csv]` | Gives an access review: who can do what, and anything that looks risky. |
 
 If main changes before your proposal is approved, `ehiko review` tells you. Run `ehiko move server/main`, then `ehiko propose` again.
+
+## Issues
+
+Issues are bugs, tasks and ideas the team keeps track of. They carry no name unless you add `--name`.
+
+```sh
+ehiko issue new "Saving fails on Windows" --label bug   # open one
+ehiko issues                                          # list open issues
+ehiko issue 3                                         # read one with its comments
+```
+
+| Command | What it does |
+|---|---|
+| `ehiko issues` | Lists open issues. Add `--closed` or `--all` to see others, `--label NAME` or `--assigned NAME` to filter. |
+| `ehiko issue new "TITLE"` | Opens an issue. Add `--body "TEXT"` for details, `--label A,B` for labels and `--assign NAME` to give it to someone. |
+| `ehiko issue N` | Shows issue N with its details, comments and history. |
+| `ehiko issue comment N "TEXT"` | Comments on issue N. |
+| `ehiko issue close N` / `reopen N` | Closes or reopens issue N. Text after the number is added as a comment. |
+| `ehiko issue label N A,B` / `unlabel N A` | Adds or removes labels. |
+| `ehiko issue assign N NAME` / `unassign N NAME` | Gives the issue to a member, or takes it back. |
+| `ehiko issue link N PROPOSAL` | Links a proposal to the issue. |
+| `ehiko issue edit N "TITLE" [--body "TEXT"]` | Changes the title or the details. |
+
+A save message with "fixes #3", "closes #3" or "resolves #3" closes issue 3 when the change reaches main.
+
+## Checks
+
+Checks run the team's tests on a proposal before people vote. The team lists them in a file called `ehiko.checks` on main, one per line.
+
+```text
+tests: cargo test
+lint: cargo clippy -- -D warnings
+```
+
+| Command | What it does |
+|---|---|
+| `ehiko check N` | Runs the checks on proposal N in a temporary folder and posts pass or fail anonymously. Without N, it checks all open proposals. It asks first, because this runs the proposal's code. Add `--yes` to skip the question. |
+| `ehiko check N --run-timeout 10m` | Stops a check that takes longer. The default is 15 minutes. |
+| `ehiko checks [N]` | Lists the team's checks and how each proposal did. |
+
+Each member's result counts once per check and version. `ehiko review` shows the results next to each proposal.
 
 ## Team rules and settings
 
@@ -142,6 +192,7 @@ This computer's settings are:
 - `mesh`: keep a copy of the team's history and pass it on to teammates.
 - `upnp`: ask your router to open a port so teammates elsewhere can reach you.
 - `relay`: the relay that invite codes and hosts behind routers use.
+- `hide-sender`: pass your changes to a teammate's computer first, so the host and validators can't tell they came from you. It is on unless you turn it off.
 
 ## Moving or sharing the host
 
@@ -149,10 +200,12 @@ This computer's settings are:
 |---|---|
 | `ehiko vote-host INVITE` | Votes to move hosting to another computer. Once enough votes arrive, members follow the new host. |
 | `ehiko settings host INVITE` | Does the same as `vote-host`. |
+| `ehiko settings host none` | Votes to run the team without a host. Validators then agree on each change, and newcomers join through them. It needs `ordering validators` first. |
 | `ehiko settings backup-hosts INVITE[,INVITE] [--after 10m]` | Proposes backup hosts. If the host stays offline longer than the waiting time, members move to the first backup that answers. Use `off` to remove them. |
 | `ehiko settings ordering validators` | Lets members who hold votes agree on each change together, with the host as a fallback. Use `host` to switch back. |
 | `ehiko validators` | Shows how many votes each validator holds. |
 | `ehiko validate` | Runs a validator on this computer, so your votes help agree on changes. |
+| `ehiko validate --background` / `--stop` | Keeps the validator running in the background, or stops it. |
 | `ehiko delegate NAME` / `me` | Gives your vote to another member privately, or takes it back. |
 | `ehiko peers` | Shows teammates' computers this one knows, and how they reach it. |
 | `ehiko relay [--listen ADDRESS]` | Runs a relay. Hosts behind routers connect through it, and invite codes are found through it. |
@@ -164,20 +217,47 @@ You can bring a Git project in, keep using Git's command names, and write a Git 
 
 | Command | What it does |
 |---|---|
-| `ehiko import-git [PATH]` | Brings in a Git repository's history. Add `--force` to bring it into a project that already has versions. |
+| `ehiko import-git [PATH]` | Brings in a Git repository's history, with its local and remote branches. Add `--force` to bring it into a project that already has versions. |
 | `ehiko export-git FOLDER` | Writes a plain Git copy. Authors and times are hidden. |
 | `ehiko init`, `status`, `diff`, `commit`, `log`, `checkout`, `merge`, `rebase`, `cherry-pick`, `revert`, `clone`, `pull`, `push`, `fetch` | Git's names for the matching Ehiko commands. For example, `ehiko commit -m "MESSAGE"` saves and `ehiko checkout -b NAME` starts a branch. |
 
 Ehiko keeps its own files out of Git, so a project can use both.
 
-## Safety and upkeep
+## Password, recovery and backups
+
+Ehiko keeps your identity key on this computer. Your password protects it, and your 24 recovery words get it back on any computer. Your backups are compressed copies of your projects. Bringing one back as yourself needs your password or your words.
+
+```sh
+ehiko setup                         # choose a password, check your words, pick backups, sharing and network
+ehiko protect                       # set or change your password
+ehiko bring-back 1                  # bring a deleted project back, with your password
+ehiko bring-back 1 --from E:\       # on a new computer, from your backup folder
+```
 
 | Command | What it does |
 |---|---|
-| `ehiko backups` | Lists the copies Ehiko keeps of your projects, in case a project folder is deleted. |
-| `ehiko bring-back N [--into FOLDER]` | Brings a deleted project back from backup number N. Use `--here` inside the folder it was in. |
-| `ehiko recovery-code` | Shows your recovery code. It is your identity key, so store it offline. |
-| `ehiko recovery-code --file FILE` / `--saved` | Writes a printable copy, or confirms you have stored it. |
+| `ehiko setup` | Walks you through the basics: a new identity or your recovery words, when Ehiko asks for your password, checking your words, where backups go, sharing, network and the assistant. At the end it offers to follow the founder for updates. Until it's done, Ehiko offers it before each command you type in a terminal. `--status` says whether it has been done. |
+| `ehiko protect` | Sets your password, or changes it after asking for the current one. |
+| `ehiko unlock` | Asks for your password and keeps Ehiko unlocked for the hours you chose. |
+| `ehiko lock` | Locks Ehiko now, so it asks for your password next time. |
+| `ehiko recovery-code` | Shows your 24 recovery words. `--file FILE` writes a printable copy, and `--saved` stops the reminder. |
+| `ehiko recover [--key "WORDS"]` | Gets your identity back on this computer from your 24 recovery words. Add `--force` to replace a different identity that is already here. |
+| `ehiko backups [--from FOLDER]` | Lists your project backups, newest first. With `--from`, it lists the backups in a folder, such as a USB stick. |
+| `ehiko bring-back N [--into FOLDER]` | Brings back project number N, with its history and the unsaved edits it had. It asks for your password. Use `--here` inside the folder it was in. |
+| `ehiko bring-back N --from FOLDER` | Brings a project back from a backup folder. On a new computer, your password opens it, and this computer then has your identity too. |
+| `ehiko bring-back N --from FOLDER --words "WORDS"` | Does the same with your recovery words, when you don't have the password. |
+
+These settings belong to this computer. Change them with `ehiko config NAME VALUE`.
+
+- `ask-password`: `restore` asks for your password only to bring back a backup. `session` asks when you start working, then stays unlocked.
+- `unlock-hours`: how long Ehiko stays unlocked in `session` mode. With `0`, it asks for each command.
+- `backup-here`: keep backups on this computer.
+- `backup-folder`: also keep backups in this folder, such as a USB stick or a folder that syncs to the cloud. Use `off` to stop.
+
+## Upkeep
+
+| Command | What it does |
+|---|---|
 | `ehiko journal` | Shows a signed record of the actions taken on this computer. Add `--verify` to check nobody changed it, or `--export FILE` to save it. |
 | `ehiko upgrade [--check]` | Installs the newest signed release of Ehiko. With `--check`, it only looks. |
 | `ehiko sbom [--out FILE]` | Writes a list of what Ehiko is built from, in CycloneDX format. |
@@ -208,7 +288,7 @@ ehiko ai do "Add a dark mode"        # give it a task
 | `ehiko ai models` | Lists your model servers. |
 | `ehiko ai add NAME URL [--kind ollama\|openai] [--model M]` | Adds a model server. |
 | `ehiko ai use NAME` / `remove NAME` / `test [NAME]` | Picks the server you use, removes one, or checks that one answers. |
-| `ehiko ai share` | Lends your model to your team over an encrypted connection. Teammates add it with `ehiko ai add NAME CODE --shared`. |
+| `ehiko ai share` | Lends your model to your team. Teammates add it with `ehiko ai add NAME CODE --shared`. |
 
 Smaller helpers for everyday tasks:
 
@@ -233,8 +313,6 @@ Smaller helpers for everyday tasks:
 
 | Command | What it does |
 |---|---|
-| `ehiko cover [--every 5m]` | Sends a small encrypted message on a fixed clock. Your actions wait for the next message and take its place, and large saves go out in equal pieces. This hides when you work and how big your saves are. The VS Code extension starts it for you. |
-| `--now` | Added to a command while cover runs, it sends right away. The host then sees when you sent it and roughly how big it is. |
 | `ehiko audit request ID --reason "TEXT"` | Asks the auditors to reveal who wrote one entry. The request is visible to all members. |
 | `ehiko audit approve ID` | An auditor approves such a request. |
 | `ehiko heads` / `ehiko witness LINE` | Checks that the host shows members the same history. One member shares a line from `heads`, another checks it with `witness`. |
@@ -244,7 +322,7 @@ Smaller helpers for everyday tasks:
 | Command | What it does |
 |---|---|
 | `ehiko login NAME` / `ehiko logout` | Unlocks your identity on this computer, or removes it. |
-| `ehiko recover NAME --server ADDRESS --key CODE` | Sets a new password on a host with your recovery code. |
+| `ehiko recover NAME --server ADDRESS --key "WORDS"` | Sets a new password on a host with your recovery words. |
 
 ### For experts and scripts
 
@@ -269,4 +347,4 @@ Commands that take a VERSION accept any of these:
 - a version id from `ehiko history`, written in the numbers `0` to `9` and the letters `a` to `f`
 - a change id, written in the letters `k` to `z`, which stays the same when a change is moved or amended
 
-The number from `ehiko review` refers to a proposal in `approve`, `comment` and `like`.
+The number from `ehiko review` refers to a proposal in `approve`, `comment`, `like` and `check`.

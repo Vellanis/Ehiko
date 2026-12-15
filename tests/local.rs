@@ -33,7 +33,7 @@ fn every_local_command() {
         && parts[1].bytes().all(|b| (b'k'..=b'z').contains(&b))
         && parts[2].starts_with("Second");
     c.check("history uses letters for change ids", ok, &o);
-    c.check("no plaintext at rest", !e.tree_contains("p/.ehiko", "fn main"), "");
+    c.check("the project is marked with its format", e.read("p/.ehiko/format").starts_with("ehiko plain"), "");
     e.write("p/ignored.log", "tmp\n");
     e.write("p/.ehikoignore", "*.log\n");
     let o = v(&["changes"]);

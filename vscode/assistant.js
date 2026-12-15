@@ -289,7 +289,7 @@ class AssistView {
       if (!name) return this.refresh(true);
       let r = await d.run(p.root, ["ai", "add", name.trim().replace(/\s+/g, "-"), url.trim()]);
       if (!r.ok && /another computer/.test(r.out || "")) {
-        const go = await vscode.window.showWarningMessage("That model runs on another computer, which would receive your code unencrypted. Use it anyway?", { modal: true }, "Use it");
+        const go = await vscode.window.showWarningMessage("That model runs on another computer, which would receive your code. Use it anyway?", { modal: true }, "Use it");
         if (go) r = await d.run(p.root, ["ai", "add", name.trim().replace(/\s+/g, "-"), url.trim(), "--remote"]);
       }
       if (!r.ok) vscode.window.showErrorMessage((r.out || "").replace(/^ehiko:\s*/, "").split("\n")[0]);

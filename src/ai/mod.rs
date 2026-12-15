@@ -155,7 +155,7 @@ fn add(a: &Args) -> Result<()> {
     let t = if kind == Kind::Shared { None } else { Some(http::parse_url(&url)?) };
     if let Some(t) = &t {
         if !remote && !http::is_local(&t.addr) {
-            bail!("{} is another computer. It would receive your code unencrypted. If you trust it, add --remote", t.addr);
+            bail!("{} is another computer. It would receive your code. If you trust it, add --remote", t.addr);
         }
     }
     let mut m = Model { name: name.clone(), kind, url, model: a.get("--model").unwrap_or("").to_string(), remote, key_env: a.get("--key-env").unwrap_or("").to_string() };

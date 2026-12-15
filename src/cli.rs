@@ -1,7 +1,6 @@
 use crate::identity::{self, Identity};
 use crate::ops::{self, CombineOutcome, MoveOutcome};
 use crate::repo::{cshort, vshort, Repo};
-use crate::store::Keyring;
 use crate::util::Result;
 use crate::{bail, err};
 use std::collections::BTreeMap;
@@ -10,7 +9,7 @@ use std::path::PathBuf;
 const VALUE_FLAGS: &[&str] = &[
     "-m", "--message", "--desc", "-n", "--server", "--relay", "--account", "--to", "--groups", "--threshold",
     "--reason", "--model", "--listen", "--data", "--block-ms", "--org", "--on", "--group", "--key",
-    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into", "--models", "--steps", "--helpers", "--kind", "--key-env", "--budget", "--run-timeout", "--delete", "--follow", "--needs",
+    "--preset", "--hours", "--port", "--every", "--after", "--export", "--file", "--out", "--version", "--public", "--folder", "--remove", "--into", "--models", "--steps", "--helpers", "--kind", "--key-env", "--budget", "--run-timeout", "--delete", "--follow", "--needs", "--from", "--words", "--body", "--label", "--assign", "--assigned", "--line", "--path", "--in-version",
 ];
 
 pub struct Args {
@@ -68,7 +67,7 @@ pub fn open_repo() -> Result<Repo> {
     Repo::open(&cwd(), identity::load()?)
 }
 
-const HELP: &str = "ehiko — private, anonymous version control
+const HELP: &str = "ehiko — code hosting your team runs, with anonymous reviews
 
 Everyday
   ehiko                      where you are and what to do next (a guided start outside a project)
@@ -78,7 +77,6 @@ Everyday
   share                      send your work to the team for review
   sync                       get the team's latest
   conflicts / keep mine|theirs|both     see overlapping changes side by side / pick one
-  ui                         all of this in your browser
   ask \"question\"             suggests the command for what you want (never runs it)
   practice                   a safe sample project to try things in
 
@@ -94,10 +92,12 @@ Save your work
   record \"message\"           save a snapshot without sharing (--amend replaces the last one)
   history                    past snapshots
   show [VERSION] FILE        a file as it was in a version
+  search TEXT                find text in your files (--history: which saves added or removed it, --path DIR, --case)
+  blame FILE                 which save last changed each line (saves carry no names)
   discard [files]            throw away unsaved edits
   restore VERSION [files]    put files back to how they were in a version (as changes you can save)
-  backups                    the copies ehiko keeps of each project, in case a folder is deleted
-  bring-back N [--into DIR]  bring a deleted project back from its backup (--here for this folder)
+  backups [--from FOLDER]    the copies ehiko keeps of each project, in case a folder is deleted
+  bring-back N [--into DIR]  bring a project back with your password (--from FOLDER, --words on a new computer)
   ignore PATTERN...          files ehiko leaves alone (--list, --remove PATTERN; kept in .ehikoignore)
 
 Side branches
@@ -110,11 +110,23 @@ With your team
   propose                    suggest your work for main (share does this for you)
   review                     proposals (numbered) and comments
   approve N / comment N TEXT / like N    anonymous; N is the number from review
+  comment N TEXT --file PATH --line L    comment on one line of a proposal
+  resolve c:ID [--reopen]    mark a comment thread done (or open it again)
+  check [N] [--yes]          run the team's checks (from ehiko.checks on main) on proposals and report the result anonymously
+  checks [N]                 the team's checks and how each proposal did
   admit NAME [groups]        let someone in who ran `ehiko join`
   votes / vote N             team changes waiting for votes
   settings [NAME VALUE]      who decides, votes needed, auditors, host, ordering, relay, model
-  config [NAME VALUE]        this computer's settings: relay, lan, autoshare
+  config [NAME VALUE]        this computer's settings: password, backups, sharing, network
   members / access           people and groups / an access review with findings (--export FILE.csv)
+
+Issues (anonymous unless you add --name)
+  issues [--all|--closed]    open issues (--label L, --assigned NAME to filter)
+  issue new \"title\"          open one (--body TEXT, --label a,b, --assign NAME)
+  issue N                    an issue with its comments and history
+  issue comment N TEXT       comment on it
+  issue close N / reopen N   close or reopen it; \"fixes #N\" in a save message closes it when it reaches main
+  issue label N a,b / unlabel N a / assign N NAME / unassign N NAME / link N PROPOSAL / edit N \"title\"
 
 Agreeing without a single host
   delegate NAME | me         give your vote to someone (privately) or keep it
@@ -134,8 +146,12 @@ Git
   cherry-pick, revert, clone, pull, push, fetch
 
 Security and upkeep
+  setup                      choose how Ehiko works for you: password, recovery words, backups
+  protect                    set or change your password
+  unlock / lock              type your password to start working / lock Ehiko now
+  recover [--key WORDS]      get your identity back on this computer with your 24 recovery words
   journal [--verify|--export FILE]   signed, tamper-evident record of actions on this computer
-  recovery-code [--file F|--saved]   your identity key, a printable copy, or confirm it's stored
+  recovery-code [--file F|--saved]   your 24 recovery words, a printable copy, or confirm they're stored
   upgrade [--check]          install the newest ehiko (signature-checked)
   sbom [--out FILE]          software bill of materials (CycloneDX)
   version                    which ehiko this is
@@ -146,7 +162,6 @@ Peer network
 More
   login NAME / logout / recover NAME
   audit request ID --reason TEXT / audit approve ID    logged unmasking
-  cover [--every 5m]         send cover messages on a fixed clock (hides when you act and how big your saves are)
   heads / witness LINE       check the host shows everyone the same history
   ai ask QUESTION            ask about your project; with  ai allow read  it finds the right files itself
   ai do TASK                 let the assistant work on a task; its changes land in a new idea you review
@@ -154,7 +169,7 @@ More
   ai review [N]              several models review a proposal or your unsaved changes  [--models a,b] [--comment]
   ai models | add | use      connect Ollama, LM Studio, llama.cpp, vLLM or a teammate's shared model
   ai allow | deny WHAT       what the assistant may do here: read, edit, run CMD, propose
-  ai share                   lend your model to your team, encrypted; only members can use it, anonymously
+  ai share                   lend your model to your team; only members can use it, anonymously
   assist title | explain | check      local AI: a save message, your changes in plain words, mistakes before saving
   assist prompt TEXT [--file PATH] [--changes] | pull MODEL | file PATH | summarize VERSION [BASE] | catchup [N] | resolve FILE | paraphrase TEXT | status | model NAME
   watch [--every SECONDS]    keep this project in sync until you stop it
@@ -189,6 +204,7 @@ fn git_name(cmd: &str) -> &str {
 
 pub fn run(argv: Vec<String>) -> Result<()> {
     if argv.is_empty() {
+        crate::setup::offer("");
         if crate::repo::find_root(&cwd()).is_err() && crate::guide::interactive() {
             return crate::guide::wizard();
         }
@@ -196,8 +212,9 @@ pub fn run(argv: Vec<String>) -> Result<()> {
     }
     let cmd = git_name(argv[0].as_str()).to_string();
     let rest = argv[1..].to_vec();
+    crate::setup::offer(&cmd);
     let log = crate::guide::COMMANDS.contains(&cmd.as_str()) && crate::journal::should_log(&cmd, &rest);
-    let long_running = matches!(cmd.as_str(), "host" | "serve" | "validate" | "relay" | "ui" | "cover" | "watch") && !rest.iter().any(|a| a == "--background" || a == "--stop");
+    let long_running = matches!(cmd.as_str(), "host" | "serve" | "validate" | "relay" | "watch") && !rest.iter().any(|a| a == "--background" || a == "--stop");
     if log && long_running {
         crate::journal::record(&cmd, &rest, "started");
     }
@@ -215,7 +232,6 @@ pub fn run(argv: Vec<String>) -> Result<()> {
 fn dispatch(argv: &[String]) -> Result<()> {
     let cmd = git_name(argv[0].as_str());
     let mut a = Args::parse(&argv[1..])?;
-    crate::client::set_direct(a.has("--now"));
     if matches!(argv[0].as_str(), "push" | "pull" | "fetch") {
         a.pos.retain(|p| p != "origin");
     }
@@ -231,6 +247,12 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "add" => println!("no need to add files — ehiko saves everything in the folder when you run  ehiko save \"message\""),
         "version" | "--version" | "-V" => println!("ehiko {} ({})", crate::upgrade::VERSION, crate::upgrade::platform()),
         "save" => crate::guide::save(&a)?,
+        "issues" => crate::issues::issues_cmd(&a)?,
+        "search" => crate::search::search_cmd(&a)?,
+        "check" => crate::checks::check_cmd(&a)?,
+        "checks" => crate::checks::checks_cmd(&a)?,
+        "blame" => crate::search::blame_cmd(&a)?,
+        "issue" => crate::issues::issue_cmd(&a)?,
         "share" => crate::guide::share(&a)?,
         "idea" => crate::guide::idea(&a)?,
         "ideas" => crate::guide::ideas(&a)?,
@@ -244,7 +266,6 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "config" => cmd_config(&a)?,
         "access" => crate::access::run(&a)?,
         "journal" => crate::journal::run(&a)?,
-        "ui" => crate::ui::run(&a)?,
         "api" => crate::api::run(&a)?,
         "show" => crate::api::show(&a)?,
         "upgrade" => crate::upgrade::run(&a)?,
@@ -292,7 +313,11 @@ fn dispatch(argv: &[String]) -> Result<()> {
             }
         }
         "ignore" => crate::guide::ignore(&a)?,
-        "backups" => crate::backup::show()?,
+        "backups" => crate::backup::show(&a)?,
+        "setup" => crate::setup::run(&a)?,
+        "protect" => crate::setup::protect(&a)?,
+        "unlock" => crate::setup::unlock(&a)?,
+        "lock" => crate::setup::lock(&a)?,
         "bring-back" => crate::backup::bring_back(&a)?,
         "discard" => {
             let mut r = open_repo()?;
@@ -312,14 +337,28 @@ fn cmd_config(a: &Args) -> Result<()> {
             if k == "relay" && v != "off" {
                 crate::relay::check(v)?;
             }
-            crate::config::set(k, v)?;
+            let mut v = v.clone();
+            if k == "backup-folder" && v != "off" {
+                v = crate::backup::check_folder(&v)?;
+            }
+            if k == "ask-password" && v == "session" && !identity::has_password() {
+                bail!("set a password first with  ehiko protect");
+            }
+            let before = crate::config::get_or_default(k);
+            crate::config::set(k, &v)?;
+            if k == "ask-password" && before != v {
+                if let Err(e) = identity::apply_mode() {
+                    crate::config::set(k, &before)?;
+                    return Err(e);
+                }
+            }
             println!("{k} is now {v} on this computer");
         }
         (Some(k), None) => println!("{}", crate::config::get_or_default(k)),
         _ => {
             println!("this computer's settings");
             for (k, _, help) in crate::config::KEYS {
-                println!("  {k:<10} {:<24} {help}", crate::config::get_or_default(k));
+                println!("  {k:<13} {:<10} {help}", crate::config::get_or_default(k));
             }
             println!("\nchange one with:  ehiko config NAME VALUE");
         }
@@ -342,8 +381,8 @@ fn cmd_start(a: &Args) -> Result<()> {
         println!("created a local identity '{acct}' (register it on a server later to collaborate)");
         id
     };
-    let mut r = Repo::create(&dir, id, Keyring::generate())?;
-    println!("started an encrypted project in {}", crate::util::display_path(&r.root));
+    let mut r = Repo::create(&dir, id)?;
+    println!("started a project in {}", crate::util::display_path(&r.root));
     if dir.join(".git").exists() && !a.has("--no-git") {
         match crate::gitio::import(&mut r, &dir) {
             Ok(out) => crate::gitio::print_import(&out),

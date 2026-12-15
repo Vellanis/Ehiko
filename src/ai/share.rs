@@ -4,7 +4,7 @@ use crate::crypto::ed25519::SigningKey;
 use crate::crypto::ring::{self, RingProof};
 use crate::crypto::Point;
 use crate::json::{self, n, obj, s, Value};
-use crate::net::{self, Endpoint, Req, Resp, Sessions};
+use crate::net::{self, Endpoint, Req, Resp};
 use crate::repo::Repo;
 use crate::util::{hex, unhex32, Dec, Enc, Result};
 use crate::{bail, err};
@@ -68,7 +68,6 @@ pub fn call(m: &Model, msgs: &[Msg], o: &Opts) -> Result<String> {
 
 pub struct ShareServer {
     pub key: SigningKey,
-    sessions: Sessions,
     model: Model,
     ring: Box<dyn Fn() -> Vec<Point> + Send + Sync>,
     seen: Mutex<HashMap<[u8; 16], u64>>,
@@ -78,7 +77,7 @@ pub struct ShareServer {
 
 impl ShareServer {
     pub fn new(key: SigningKey, model: Model, ring: Box<dyn Fn() -> Vec<Point> + Send + Sync>) -> ShareServer {
-        ShareServer { key, sessions: Sessions::default(), model, ring, seen: Mutex::new(HashMap::new()), turn: Mutex::new(()), served: Mutex::new(0) }
+        ShareServer { key, model, ring, seen: Mutex::new(HashMap::new()), turn: Mutex::new(()), served: Mutex::new(0) }
     }
 
     fn check(&self, payload: &[u8]) -> Result<Value> {
@@ -121,7 +120,7 @@ impl ShareServer {
 
     pub fn handle_frame(&self, frame: &[u8]) -> Result<Vec<u8>> {
         match frame.first() {
-            Some(1) => self.sessions.serve(&self.key, &frame[1..], |req| match req {
+            Some(1) => net::serve(&self.key, &frame[1..], |req, _| match req {
                 Req::Model { msg } => match self.answer(&msg) {
                     Ok(t) => Resp::Model(t.into_bytes()),
                     Err(e) => Resp::Err(e.0),
@@ -141,13 +140,13 @@ pub fn lan_address() -> Option<String> {
 }
 
 pub fn share_key(r: &Repo) -> Result<SigningKey> {
-    if let Some(b) = r.read_secret_opt("ai-share-key")? {
+    if let Some(b) = r.read_local_opt("ai-share-key")? {
         if b.len() == 32 {
             return Ok(SigningKey::from_seed(&b[..32].try_into().unwrap()));
         }
     }
     let k = SigningKey::generate();
-    r.write_secret("ai-share-key", &k.seed())?;
+    r.write_local("ai-share-key", &k.seed())?;
     Ok(k)
 }
 

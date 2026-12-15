@@ -28,7 +28,7 @@ Until 1.0, only the latest release gets security fixes. After 1.0, the latest mi
 
 ## Scope
 
-In scope: the `ehiko` program, its network protocol, the relay, the browser UI (`ehiko ui`), the VS Code extension in `vscode/`, the install scripts in `install/`, and the release process.
+In scope: the `ehiko` program, its network protocol, the relay, the VS Code extension in `vscode/`, the install scripts in `install/`, and the release process.
 
 Out of scope: denial of service by flooding a host you're allowed to reach, attacks that need someone's unlocked computer or recovery code, and social engineering of the maintainers.
 

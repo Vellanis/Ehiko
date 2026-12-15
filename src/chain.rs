@@ -212,6 +212,7 @@ impl GovOp {
             GovOp::SetAuditors { accounts, threshold } => format!("auditors {} (any {threshold} can unmask)", accounts.join(", ")),
             GovOp::SetAdminThreshold { n } => format!("team changes need {n} vote{}", if *n == 1 { "" } else { "s" }),
             GovOp::SetGovernance { group } => format!("team changes are decided by {}", group_label(group)),
+            GovOp::MoveHost { pubkey, .. } if *pubkey == [0u8; 32] => "run without a host: validators agree on every block and members join through them".into(),
             GovOp::MoveHost { pubkey, address } => format!("move hosting to {address} (key {})", &hex(pubkey)[..16]),
             GovOp::SetOrdering { consensus } => if *consensus { "validators agree on every block (the host only steps in as a fallback)".into() } else { "the host orders blocks on its own".into() },
             GovOp::SetBackupHosts { hosts, after_secs } => {
@@ -265,9 +266,8 @@ impl GovApproval {
 
 #[derive(Clone, Debug)]
 pub enum SignedBody {
-    KeyGrant { key_epoch: u32, rotation: bool, wraps: Vec<([u8; 32], Vec<u8>)> },
     DkgDeal { round: u64, commitments: Vec<Point>, shares: Vec<(u32, Vec<u8>)> },
-    UnmaskRequest { sealed: Vec<u8> },
+    UnmaskRequest { details: Vec<u8> },
     PartialDecrypt { request: Hash, index: u32, d: Point, proof: Dleq },
     ValidatorAddress { address: String, node_key: [u8; 32] },
     KemKey { ek: Vec<u8> },
@@ -284,12 +284,6 @@ impl SignedEntry {
     fn body_bytes(body: &SignedBody) -> Vec<u8> {
         let mut e = Enc::new();
         match body {
-            SignedBody::KeyGrant { key_epoch, rotation, wraps } => {
-                e.u8(1).u32(*key_epoch).u8(*rotation as u8).u32(wraps.len() as u32);
-                for (pk, w) in wraps {
-                    e.raw(pk).bytes(w);
-                }
-            }
             SignedBody::DkgDeal { round, commitments, shares } => {
                 e.u8(2).u64(*round).u32(commitments.len() as u32);
                 for c in commitments {
@@ -300,8 +294,8 @@ impl SignedEntry {
                     e.u32(*i).bytes(s);
                 }
             }
-            SignedBody::UnmaskRequest { sealed } => {
-                e.u8(3).bytes(sealed);
+            SignedBody::UnmaskRequest { details } => {
+                e.u8(3).bytes(details);
             }
             SignedBody::PartialDecrypt { request, index, d, proof } => {
                 e.u8(4).raw(request).u32(*index);
@@ -320,16 +314,6 @@ impl SignedEntry {
 
     fn body_decode(d: &mut Dec) -> Result<SignedBody> {
         Ok(match d.u8()? {
-            1 => {
-                let key_epoch = d.u32()?;
-                let rotation = d.u8()? != 0;
-                let n = d.u32()? as usize;
-                let mut wraps = Vec::with_capacity(n.min(10_000));
-                for _ in 0..n {
-                    wraps.push((d.arr32()?, d.bytes()?));
-                }
-                SignedBody::KeyGrant { key_epoch, rotation, wraps }
-            }
             2 => {
                 let round = d.u64()?;
                 let n = d.u32()? as usize;
@@ -344,7 +328,7 @@ impl SignedEntry {
                 }
                 SignedBody::DkgDeal { round, commitments, shares }
             }
-            3 => SignedBody::UnmaskRequest { sealed: d.bytes()? },
+            3 => SignedBody::UnmaskRequest { details: d.bytes()? },
             4 => SignedBody::PartialDecrypt {
                 request: d.arr32()?,
                 index: d.u32()?,
@@ -383,6 +367,15 @@ pub enum Entry {
     Signed(SignedEntry),
     AnonRing(AnonRing),
     Delegate(Delegation),
+    Join { account: String, pubkey: [u8; 32], sig: [u8; 64] },
+}
+
+pub fn join_message(account: &str, pubkey: &[u8; 32]) -> Vec<u8> {
+    [b"ehiko 2026 join request".as_slice(), account.as_bytes(), &[0], pubkey].concat()
+}
+
+pub fn valid_account(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.')
 }
 
 impl Entry {
@@ -414,6 +407,9 @@ impl Entry {
                 e.u8(7).u64(dl.epoch).str(&dl.to);
                 dl.proof.encode(&mut e);
             }
+            Entry::Join { account, pubkey, sig } => {
+                e.u8(8).str(account).raw(pubkey).raw(sig);
+            }
         }
         e.finish()
     }
@@ -438,6 +434,7 @@ impl Entry {
             }
             6 => Entry::AnonRing(AnonRing { epoch: d.u64()?, window: d.u64()?, k: d.u32()?, proof: RingProof::decode(&mut d)?, payload: d.bytes()? }),
             7 => Entry::Delegate(Delegation { epoch: d.u64()?, to: d.str()?, proof: RingProof::decode(&mut d)? }),
+            8 => Entry::Join { account: d.str()?, pubkey: d.arr32()?, sig: d.raw(64)?.try_into().unwrap() },
             k => bail!("unknown entry kind {k}"),
         };
         d.finish()?;
@@ -460,11 +457,49 @@ pub struct Block {
     pub cert: Cert,
 }
 
+pub const WITHHELD: u8 = 0xFE;
+
+impl OrgState {
+    pub fn may_read(&self, reader: Option<[u8; 32]>) -> bool {
+        reader.is_some_and(|k| k == self.host || self.members.values().any(|m| m.pubkey == k) || self.validators.values().any(|(_, n)| *n == k))
+    }
+}
+
+pub fn is_team_content(entry: &[u8]) -> bool {
+    matches!(entry.first(), Some(1) | Some(6))
+}
+
+pub fn is_withheld(entry: &[u8]) -> bool {
+    entry.len() == 33 && entry[0] == WITHHELD
+}
+
+fn leaf(entry: &[u8]) -> Hash {
+    if is_withheld(entry) {
+        entry[1..].try_into().unwrap()
+    } else {
+        hash_parts("ehiko leaf", &[entry])
+    }
+}
+
+pub fn withhold_team_content(raw: &[u8]) -> Result<Vec<u8>> {
+    let mut b = Block::decode(raw)?;
+    let mut changed = false;
+    for e in b.entries.iter_mut() {
+        if is_team_content(e) {
+            let mut w = vec![WITHHELD];
+            w.extend_from_slice(&leaf(e));
+            *e = w;
+            changed = true;
+        }
+    }
+    Ok(if changed { b.encode() } else { raw.to_vec() })
+}
+
 pub fn merkle_root(items: &[Vec<u8>]) -> Hash {
     if items.is_empty() {
         return hash(b"ehiko empty");
     }
-    let mut level: Vec<Hash> = items.iter().map(|i| hash_parts("ehiko leaf", &[i])).collect();
+    let mut level: Vec<Hash> = items.iter().map(|i| leaf(i)).collect();
     while level.len() > 1 {
         level = level.chunks(2).map(|p| hash_parts("ehiko node", &[&p[0], p.get(1).unwrap_or(&p[0])])).collect();
     }
@@ -691,6 +726,10 @@ impl OrgState {
         total
     }
 
+    pub fn hostless(&self) -> bool {
+        self.founded && self.host == [0u8; 32]
+    }
+
     pub fn in_consensus(&self) -> bool {
         self.founded && self.consensus && self.total_weight() > 0
     }
@@ -828,6 +867,23 @@ impl OrgState {
                     bail!("account exists");
                 }
             }
+            Entry::Join { account, pubkey, sig } => {
+                if !self.hostless() {
+                    bail!("this team has a host, so joining goes through the host");
+                }
+                if !valid_account(account) {
+                    bail!("names use letters, digits, - _ and .");
+                }
+                if self.members.contains_key(account) || self.pending.contains_key(account) {
+                    bail!("account exists");
+                }
+                if self.members.values().any(|m| m.pubkey == *pubkey) || self.pending.values().any(|p| p == pubkey) {
+                    bail!("that identity key has already asked to join");
+                }
+                if Point::decompress(pubkey).is_none() || !crate::crypto::ed25519::verify(pubkey, &join_message(account, pubkey), sig) {
+                    bail!("the join request isn't signed by its key");
+                }
+            }
             Entry::Gov(g) => {
                 if g.epoch != self.epoch {
                     bail!("stale epoch");
@@ -891,11 +947,6 @@ impl OrgState {
                 }
                 let who = self.account_of(&s.signer).ok_or_else(|| err!("signer is not a member"))?.to_string();
                 match &s.body {
-                    SignedBody::KeyGrant { .. } => {
-                        if !self.in_group(&who, ADMINS) && !self.in_group(&who, &self.gov_group()) {
-                            bail!("only admins or team deciders grant keys");
-                        }
-                    }
                     SignedBody::DkgDeal { round, commitments, .. } => {
                         let r = self.round(*round).ok_or_else(|| err!("unknown audit round"))?;
                         let idx = r.index_of(&who).ok_or_else(|| err!("not an auditor this round"))?;
@@ -928,7 +979,7 @@ impl OrgState {
         Ok(())
     }
 
-    fn check_op(&self, op: &GovOp) -> Result<()> {
+    pub fn check_op(&self, op: &GovOp) -> Result<()> {
         match op {
             GovOp::AddMember { account, pubkey, .. } => {
                 if self.members.contains_key(account) {
@@ -965,6 +1016,9 @@ impl OrgState {
                 }
             }
             GovOp::SetOrdering { consensus } => {
+                if !*consensus && self.hostless() {
+                    bail!("this team has no host, so validators must keep agreeing on blocks. Name a host first with  ehiko settings host INVITE");
+                }
                 if *consensus {
                     let w = self.weights();
                     let total: u64 = w.values().sum();
@@ -972,6 +1026,14 @@ impl OrgState {
                     if total == 0 || reachable * 3 <= total * 2 {
                         bail!("only {reachable} of {total} votes belong to members running `ehiko validate` — more than two thirds must, or the team would stall");
                     }
+                }
+            }
+            GovOp::MoveHost { pubkey, .. } if *pubkey == [0u8; 32] => {
+                if self.hostless() {
+                    bail!("the team already has no host");
+                }
+                if !self.consensus {
+                    bail!("a team without a host needs validators to agree on blocks first:  ehiko settings ordering validators");
                 }
             }
             GovOp::MoveHost { pubkey, address } => {
@@ -1027,7 +1089,7 @@ impl OrgState {
                     self.admin_threshold = 1;
                     self.audit_rounds.push(AuditRound { round: 1, accounts: vec![account], threshold: 1, deals: BTreeMap::new() });
                 }
-                Entry::Register { account, pubkey } => {
+                Entry::Register { account, pubkey } | Entry::Join { account, pubkey, .. } => {
                     if !self.members.contains_key(&account) {
                         self.pending.insert(account, pubkey);
                     }

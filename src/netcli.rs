@@ -14,6 +14,14 @@ pub(crate) fn password(prompt: &str) -> Result<Vec<u8>> {
     if let Ok(p) = std::env::var("EHIKO_PASSWORD") {
         return Ok(p.into_bytes());
     }
+    let p = hidden_line(prompt)?;
+    if p.len() < 8 {
+        bail!("use at least 8 characters");
+    }
+    Ok(p.into_bytes())
+}
+
+pub(crate) fn hidden_line(prompt: &str) -> Result<String> {
     eprint!("{prompt}");
     std::io::stderr().flush()?;
     let hidden = set_echo(false);
@@ -24,11 +32,7 @@ pub(crate) fn password(prompt: &str) -> Result<Vec<u8>> {
         eprintln!();
     }
     read?;
-    let p = line.trim_end_matches(['\n', '\r']).to_string();
-    if p.len() < 8 {
-        bail!("use at least 8 characters");
-    }
-    Ok(p.into_bytes())
+    Ok(line.trim_end_matches(['\n', '\r']).to_string())
 }
 
 #[cfg(windows)]
@@ -80,7 +84,7 @@ fn report(rep: &UpdateReport) {
 fn submitted(s: &Submitted, what: &str) {
     match s {
         Submitted::Included(h) => println!("{what} — sealed in block #{h}"),
-        Submitted::Queued => println!("{what} — {}", client::queued_note("queued; it goes out with the next cover message")),
+        Submitted::Queued => println!("{what} — {}", client::queued_note("handed to a teammate to send")),
     }
 }
 
@@ -141,6 +145,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
             identity::remove()?;
             println!("logged out — identity removed from this machine");
         }
+        "recover" if a.get("--server").is_none() => crate::setup::recover_local(&a)?,
         "recover" => {
             let account = a.arg(0, "account name")?;
             let server = a.get("--server").ok_or_else(|| err!("--server ADDR required"))?;
@@ -218,8 +223,25 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
                 }
                 text = p;
             }
-            let (s, thread) = client::comment(&mut r, target, &text)?;
-            submitted(&s, &format!("commented anonymously on change {}", cshort(&thread)));
+            match (a.get("--file"), a.get("--line")) {
+                (Some(file), Some(line)) => {
+                    let line: u32 = line.parse().map_err(|_| err!("--line takes a line number, like 12"))?;
+                    let (s, thread) = client::line_comment(&mut r, target, file, line, &text)?;
+                    submitted(&s, &format!("commented anonymously on {file}:{line} in change {}", cshort(&thread)));
+                }
+                (None, None) => {
+                    let (s, thread) = client::comment(&mut r, target, &text)?;
+                    submitted(&s, &format!("commented anonymously on change {}", cshort(&thread)));
+                }
+                _ => bail!("a line comment needs both --file and --line"),
+            }
+        }
+        "resolve" => {
+            let mut r = open_repo()?;
+            let id = a.arg(0, "comment id (like c:1a2b3c4d from  ehiko review)")?;
+            let reopen = a.has("--reopen");
+            let s = client::resolve_comment(&mut r, id, reopen)?;
+            submitted(&s, if reopen { "reopened the comment" } else { "marked the comment resolved" });
         }
         "like" => {
             let mut r = open_repo()?;
@@ -230,14 +252,6 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
         "members" => cmd_members()?,
         "admin" => cmd_admin(a)?,
         "audit" => cmd_audit(a)?,
-        "cover" => {
-            let mut r = open_repo()?;
-            let every = match a.get("--every") {
-                Some(t) => client::parse_every(t)?,
-                None => client::DEFAULT_COVER_SECS,
-            };
-            client::cover_loop(&mut r, every)?;
-        }
         "heads" => {
             let mut r = open_repo()?;
             client::update(&mut r)?;
@@ -253,6 +267,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
         }
         "assist" => crate::assist::run(a)?,
         "ai" => crate::ai::run(a)?,
+        other if ["ui", "gui", "web", "browser"].contains(&other) => bail!("Ehiko works in the terminal and has no browser page. For buttons and panels, install the Ehiko extension in VS Code. All commands: ehiko help"),
         other => match crate::guide::suggest(other) {
             Some(c) => bail!("unknown command '{other}' — did you mean  ehiko {c} ?  (all commands: ehiko help)"),
             None => bail!("unknown command '{other}' — try `ehiko help`, or ask:  ehiko ask \"what I want to do\""),
@@ -294,6 +309,9 @@ fn cmd_review(a: &Args) -> Result<()> {
         if likes > 0 {
             println!("    {likes} like{}", if likes == 1 { "" } else { "s" });
         }
+        if let Some(c) = crate::checks::line_for(&v, &p.version) {
+            println!("    checks: {c}");
+        }
     }
     for (id, why) in &v.rejected {
         println!("  rejected {}: {why}", vshort(id));
@@ -311,7 +329,9 @@ fn cmd_review(a: &Args) -> Result<()> {
         println!("  change {}:", cshort(&t));
         for c in v.comments.iter().filter(|c| c.thread == t) {
             let likes = v.likes.get(&c.entry).map(|s| s.len()).unwrap_or(0);
-            println!("    [c:{}] {}: {}{}", &hex(&c.entry)[..8], v.pseudonym(&t, &c.pseudonym), c.text, if likes > 0 { format!("  ({likes} like{})", if likes == 1 { "" } else { "s" }) } else { String::new() });
+            let at = c.at.as_ref().map(|(_, p, l)| format!("{p}:{l} ")).unwrap_or_default();
+            let done = if c.resolved { " (resolved)" } else { "" };
+            println!("    [c:{}] {at}{}: {}{}{done}", &hex(&c.entry)[..8], v.pseudonym(&t, &c.pseudonym), c.text, if likes > 0 { format!("  ({likes} like{})", if likes == 1 { "" } else { "s" }) } else { String::new() });
         }
     }
     if !v.unmasks.is_empty() {

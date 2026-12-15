@@ -184,7 +184,7 @@ impl Default for Opts {
 fn target(m: &Model) -> Result<Target> {
     let t = http::parse_url(&m.url)?;
     if !m.remote && !http::is_local(&t.addr) {
-        bail!("{} is on another computer ({}). It would receive your code unencrypted, so ehiko only uses it if you add it with --remote", m.name, t.addr);
+        bail!("{} is on another computer ({}). It would receive your code, so ehiko only uses it if you add it with --remote", m.name, t.addr);
     }
     Ok(t)
 }
@@ -263,6 +263,15 @@ impl ThinkFilter {
 }
 
 pub fn chat(m: &Model, msgs: &[Msg], o: &Opts, on: &mut dyn FnMut(&str)) -> Result<String> {
+    let mut wait = Some(crate::util::spin("waiting for the model"));
+    let mut first = |piece: &str| {
+        wait.take();
+        on(piece)
+    };
+    chat_inner(m, msgs, o, &mut first)
+}
+
+fn chat_inner(m: &Model, msgs: &[Msg], o: &Opts, on: &mut dyn FnMut(&str)) -> Result<String> {
     if m.kind == Kind::Shared {
         let text = super::share::call(m, msgs, o)?;
         let clean = strip_think(&text);

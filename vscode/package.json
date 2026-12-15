@@ -1,8 +1,8 @@
 {
   "name": "ehiko",
   "displayName": "Ehiko",
-  "description": "Private, encrypted and anonymous version control inside VS Code.",
-  "version": "0.12.1",
+  "description": "Code hosting and anonymous code review for teams, inside VS Code.",
+  "version": "0.15.0",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -26,7 +26,7 @@
     "version control",
     "git",
     "privacy",
-    "encryption",
+    "code hosting",
     "code review",
     "scm"
   ],
@@ -77,6 +77,11 @@
           "name": "Team"
         },
         {
+          "id": "ehiko.issues",
+          "icon": "media/icon.svg",
+          "name": "Issues"
+        },
+        {
           "id": "ehiko.ideas",
           "icon": "media/icon.svg",
           "name": "Ideas"
@@ -86,7 +91,7 @@
     "viewsWelcome": [
       {
         "view": "scm",
-        "contents": "Use ehiko for private, encrypted version control.\n[Start an ehiko project here](command:ehiko.startHere)\n[Join an ehiko team](command:ehiko.joinTeam)\n[Bring back a deleted project](command:ehiko.bringBack)",
+        "contents": "Use ehiko to host your team's code and review changes anonymously.\n[Start an ehiko project here](command:ehiko.startHere)\n[Join an ehiko team](command:ehiko.joinTeam)\n[Bring back a deleted project](command:ehiko.bringBack)",
         "when": "ehiko.ready && !ehiko.hasProject && workspaceFolderCount > 0 && config.ehiko.showInSourceControl"
       },
       {
@@ -98,6 +103,11 @@
         "view": "ehiko.reviews",
         "contents": "Reviews appear once you work with a team.\n[Invite teammates](command:ehiko.invite)",
         "when": "ehiko.hasProject && !ehiko.hasTeam"
+      },
+      {
+        "view": "ehiko.issues",
+        "contents": "No open issues.\n[New issue](command:ehiko.newIssue)",
+        "when": "ehiko.hasTeam"
       }
     ],
     "commands": [
@@ -137,7 +147,7 @@
       },
       {
         "command": "ehiko.idea",
-        "title": "Start or switch idea\u2026",
+        "title": "Start or switch idea…",
         "category": "ehiko",
         "icon": "$(git-branch)"
       },
@@ -181,7 +191,7 @@
       },
       {
         "command": "ehiko.ask",
-        "title": "How do I\u2026?",
+        "title": "How do I…?",
         "category": "ehiko",
         "icon": "$(question)"
       },
@@ -370,6 +380,68 @@
         "title": "Download ehiko",
         "category": "ehiko",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "ehiko.unlock",
+        "title": "Unlock with your password",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.lock",
+        "title": "Lock now",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.setup",
+        "title": "Set up password, recovery words and backups",
+        "category": "ehiko"
+      },
+      {
+        "command": "ehiko.newIssue",
+        "title": "New issue",
+        "category": "Ehiko",
+        "icon": "$(add)"
+      },
+      {
+        "command": "ehiko.issueComment",
+        "title": "Comment on issue",
+        "category": "Ehiko",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "ehiko.closeIssue",
+        "title": "Close issue",
+        "category": "Ehiko",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ehiko.reopenIssue",
+        "title": "Reopen issue",
+        "category": "Ehiko",
+        "icon": "$(issue-reopened)"
+      },
+      {
+        "command": "ehiko.postLineComment",
+        "title": "Comment",
+        "category": "Ehiko"
+      },
+      {
+        "command": "ehiko.resolveThread",
+        "title": "Resolve",
+        "category": "Ehiko",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ehiko.reopenThread",
+        "title": "Reopen",
+        "category": "Ehiko",
+        "icon": "$(issue-reopened)"
+      },
+      {
+        "command": "ehiko.runChecks",
+        "title": "Run checks",
+        "category": "Ehiko",
+        "icon": "$(beaker)"
       }
     ],
     "menus": {
@@ -544,6 +616,11 @@
           "command": "ehiko.journal",
           "group": "1_more@2",
           "when": "view == ehiko.team && ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.newIssue",
+          "when": "view == ehiko.issues",
+          "group": "navigation"
         }
       ],
       "view/item/context": [
@@ -596,6 +673,26 @@
           "command": "ehiko.vote",
           "group": "inline@1",
           "when": "view == ehiko.team && viewItem == vote"
+        },
+        {
+          "command": "ehiko.issueComment",
+          "when": "view == ehiko.issues && viewItem =~ /^issue/",
+          "group": "inline"
+        },
+        {
+          "command": "ehiko.closeIssue",
+          "when": "view == ehiko.issues && viewItem == issueOpen",
+          "group": "inline"
+        },
+        {
+          "command": "ehiko.reopenIssue",
+          "when": "view == ehiko.issues && viewItem == issueClosed",
+          "group": "inline"
+        },
+        {
+          "command": "ehiko.runChecks",
+          "when": "view == ehiko.reviews && viewItem == proposal",
+          "group": "inline"
         }
       ],
       "commandPalette": [
@@ -678,6 +775,45 @@
         {
           "command": "ehiko.editIgnore",
           "when": "ehiko.hasProject"
+        },
+        {
+          "command": "ehiko.reopenIssue",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.postLineComment",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.resolveThread",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.reopenThread",
+          "when": "false"
+        },
+        {
+          "command": "ehiko.runChecks",
+          "when": "false"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "ehiko.postLineComment",
+          "group": "inline",
+          "when": "commentController == ehiko.review"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "ehiko.resolveThread",
+          "group": "navigation",
+          "when": "commentController == ehiko.review && commentThread == open"
+        },
+        {
+          "command": "ehiko.reopenThread",
+          "group": "navigation",
+          "when": "commentController == ehiko.review && commentThread == resolved"
         }
       ]
     },
@@ -699,7 +835,7 @@
       {
         "id": "ehiko.start",
         "title": "Get started with ehiko",
-        "description": "Set up private, anonymous version control in a minute.",
+        "description": "Set up hosting and anonymous reviews for your code.",
         "steps": [
           {
             "id": "install",
@@ -784,17 +920,6 @@
           "default": 30,
           "minimum": 10,
           "description": "How often to check the team for new proposals and people waiting to join."
-        },
-        "ehiko.coverTraffic": {
-          "type": "boolean",
-          "default": true,
-          "description": "Send small encrypted cover messages on a fixed clock while VS Code is open. This hides from the host when you work and how big your saves are. Shared changes, approvals and comments wait for the next cover message."
-        },
-        "ehiko.coverMinutes": {
-          "type": "number",
-          "default": 5,
-          "minimum": 1,
-          "description": "Minutes between cover messages. Use the same value as your teammates. A shorter time sends changes sooner but stores more on the host."
         },
         "ehiko.notifications": {
           "type": "boolean",

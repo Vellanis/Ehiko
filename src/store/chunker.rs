@@ -12,9 +12,14 @@ pub struct Chunker {
 }
 
 impl Chunker {
-    pub fn new(secret: &[u8; 32]) -> Chunker {
+    pub fn shared() -> &'static Chunker {
+        static C: std::sync::OnceLock<Chunker> = std::sync::OnceLock::new();
+        C.get_or_init(Chunker::new)
+    }
+
+    fn new() -> Chunker {
         let mut raw = [0u8; 256 * 8];
-        blake3::xof_parts("ehiko 2026 chunker gear", &[secret], &mut raw);
+        blake3::xof_parts("ehiko 2026 chunker gear", &[], &mut raw);
         let mut gear = [0u64; 256];
         for i in 0..256 {
             gear[i] = u64::from_le_bytes(raw[8 * i..8 * i + 8].try_into().unwrap());
@@ -58,17 +63,6 @@ impl Chunker {
     }
 }
 
-pub fn padme(len: usize) -> usize {
-    if len < 2 {
-        return len.max(1);
-    }
-    let e = usize::BITS - 1 - len.leading_zeros();
-    let s = usize::BITS - 1 - (e as usize).leading_zeros() + 1;
-    let last = e - s;
-    let mask = (1usize << last) - 1;
-    (len + mask) & !mask
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,7 +75,7 @@ mod tests {
 
     #[test]
     fn insertion_only_disturbs_nearby_chunks() {
-        let c = Chunker::new(&[1; 32]);
+        let c = Chunker::new();
         let a = pseudo(1_000_000, 1);
         let mut b = a.clone();
         b.splice(500_000..500_000, b"inserted bytes here".iter().copied());
@@ -91,21 +85,5 @@ mod tests {
         assert!(shared + 3 >= cb.len(), "only ~1-2 chunks should change ({shared}/{})", cb.len());
         assert!(cb.iter().all(|x| x.len() <= MAX));
         assert_eq!(cb.concat(), b);
-    }
-
-    #[test]
-    fn keyed_boundaries_differ_between_repos() {
-        let data = pseudo(500_000, 2);
-        let x: Vec<usize> = Chunker::new(&[1; 32]).chunks(&data).iter().map(|c| c.len()).collect();
-        let y: Vec<usize> = Chunker::new(&[2; 32]).chunks(&data).iter().map(|c| c.len()).collect();
-        assert_ne!(x, y);
-    }
-
-    #[test]
-    fn padme_bounds() {
-        for n in [1usize, 2, 9, 100, 1000, 4097, 65536, 100_000] {
-            let p = padme(n);
-            assert!(p >= n && (p as f64) <= n as f64 * 1.13 + 1.0, "{n} -> {p}");
-        }
     }
 }

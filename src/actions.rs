@@ -2,8 +2,7 @@ use crate::chain::{OrgState, EVERYONE};
 use crate::crypto::blake3::hash_parts;
 use crate::crypto::ring::{self, tag_base, RingProof};
 use crate::crypto::{Point, Scalar};
-use crate::store::chunker::padme;
-use crate::store::{Id, Keyring};
+use crate::store::Id;
 use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 
@@ -25,12 +24,39 @@ pub fn like_base(target: &Id) -> Point {
 
 #[derive(Clone, Debug)]
 pub enum Body {
-    Null,
     Send { branch: String, version: Id, objects: Vec<(Id, Vec<u8>)>, changes: Vec<Id>, groups: Vec<String> },
     Approve { version: Id, group: String, changes: Vec<Id> },
     Comment { thread: Id, text: String },
     Like { target: Id },
-    Part { index: u32, total: u32, next: [u8; 32], data: Vec<u8> },
+    Issue { nonce: [u8; 16], issue: [u8; 16], op: u8, text: String, extra: String, by: Option<(String, [u8; 32], [u8; 64])> },
+    LineComment { thread: Id, version: Id, path: String, line: u32, text: String },
+    Resolve { thread: Id, comment: Id, reopen: bool },
+    Check { version: Id, name: String, ok: bool, summary: String },
+}
+
+pub mod issue_op {
+    pub const OPEN: u8 = 0;
+    pub const COMMENT: u8 = 1;
+    pub const CLOSE: u8 = 2;
+    pub const REOPEN: u8 = 3;
+    pub const LABEL: u8 = 4;
+    pub const UNLABEL: u8 = 5;
+    pub const ASSIGN: u8 = 6;
+    pub const UNASSIGN: u8 = 7;
+    pub const LINK: u8 = 8;
+    pub const EDIT: u8 = 9;
+}
+
+pub fn check_base(version: &Id, name: &str) -> Point {
+    tag_base(&[b"check/".as_slice(), version, name.as_bytes()].concat())
+}
+
+pub fn issue_base(nonce: &[u8; 16]) -> Point {
+    tag_base(&[b"issue/".as_slice(), nonce].concat())
+}
+
+pub fn issue_message(nonce: &[u8; 16], issue: &[u8; 16], op: u8, text: &str, extra: &str) -> [u8; 32] {
+    hash_parts("ehiko 2026 issue", &[nonce, issue, &[op], text.as_bytes(), &[0], extra.as_bytes()])
 }
 
 #[derive(Clone, Debug)]
@@ -58,9 +84,6 @@ fn get_ids(d: &mut Dec) -> Result<Vec<Id>> {
 impl Body {
     fn encode(&self, e: &mut Enc) {
         match self {
-            Body::Null => {
-                e.u8(0);
-            }
             Body::Send { branch, version, objects, changes, groups } => {
                 e.u8(1).str(branch).raw(version).u32(objects.len() as u32);
                 for (id, blob) in objects {
@@ -79,18 +102,34 @@ impl Body {
             Body::Comment { thread, text } => {
                 e.u8(3).raw(thread).str(text);
             }
+            Body::LineComment { thread, version, path, line, text } => {
+                e.u8(7).raw(thread).raw(version).str(path).u32(*line).str(text);
+            }
+            Body::Resolve { thread, comment, reopen } => {
+                e.u8(8).raw(thread).raw(comment).u8(*reopen as u8);
+            }
+            Body::Check { version, name, ok, summary } => {
+                e.u8(9).raw(version).str(name).u8(*ok as u8).str(summary);
+            }
             Body::Like { target } => {
                 e.u8(4).raw(target);
             }
-            Body::Part { index, total, next, data } => {
-                e.u8(5).u32(*index).u32(*total).raw(next).bytes(data);
+            Body::Issue { nonce, issue, op, text, extra, by } => {
+                e.u8(6).raw(nonce).raw(issue).u8(*op).str(text).str(extra);
+                match by {
+                    Some((a, k, s)) => {
+                        e.u8(1).str(a).raw(k).raw(s);
+                    }
+                    None => {
+                        e.u8(0);
+                    }
+                }
             }
         }
     }
 
     fn decode(d: &mut Dec) -> Result<Body> {
         Ok(match d.u8()? {
-            0 => Body::Null,
             1 => {
                 let branch = d.str()?;
                 let version = d.arr32()?;
@@ -107,14 +146,23 @@ impl Body {
             2 => Body::Approve { version: d.arr32()?, group: d.str()?, changes: get_ids(d)? },
             3 => Body::Comment { thread: d.arr32()?, text: d.str()? },
             4 => Body::Like { target: d.arr32()? },
-            5 => Body::Part { index: d.u32()?, total: d.u32()?, next: d.arr32()?, data: d.bytes()? },
+            6 => Body::Issue {
+                nonce: d.raw(16)?.try_into().unwrap(),
+                issue: d.raw(16)?.try_into().unwrap(),
+                op: d.u8()?,
+                text: d.str()?,
+                extra: d.str()?,
+                by: if d.u8()? == 1 { Some((d.str()?, d.arr32()?, d.raw(64)?.try_into().unwrap())) } else { None },
+            },
+            7 => Body::LineComment { thread: d.arr32()?, version: d.arr32()?, path: d.str()?, line: d.u32()?, text: d.str()? },
+            8 => Body::Resolve { thread: d.arr32()?, comment: d.arr32()?, reopen: d.u8()? != 0 },
+            9 => Body::Check { version: d.arr32()?, name: d.str()?, ok: d.u8()? != 0, summary: d.str()? },
             k => bail!("unknown action {k}"),
         })
     }
 
     pub fn statement(&self) -> (Vec<String>, Vec<Point>) {
         match self {
-            Body::Null | Body::Part { .. } => (vec![], vec![]),
             Body::Send { changes, groups, .. } => {
                 let g = if groups.is_empty() { vec![EVERYONE.to_string()] } else { groups.clone() };
                 (g, changes.iter().map(author_base).collect())
@@ -124,8 +172,10 @@ impl Body {
                 b.extend(changes.iter().map(author_base));
                 (vec![group.clone()], b)
             }
-            Body::Comment { thread, .. } => (vec![EVERYONE.into()], vec![thread_base(thread)]),
+            Body::Comment { thread, .. } | Body::LineComment { thread, .. } | Body::Resolve { thread, .. } => (vec![EVERYONE.into()], vec![thread_base(thread)]),
             Body::Like { target } => (vec![EVERYONE.into()], vec![like_base(target)]),
+            Body::Issue { nonce, .. } => (vec![EVERYONE.into()], vec![issue_base(nonce)]),
+            Body::Check { version, name, .. } => (vec![EVERYONE.into()], vec![check_base(version, name)]),
         }
     }
 }
@@ -135,10 +185,6 @@ impl Action {
         let mut e = Enc::new();
         body.encode(&mut e);
         hash_parts("ehiko 2026 action", &[&epoch.to_le_bytes(), &audit_round.to_le_bytes(), &e.finish()])
-    }
-
-    pub fn null() -> Action {
-        Action { body: Body::Null, audit_round: 0, proof: None }
     }
 
     pub fn create(body: Body, org: &OrgState, secret: &Scalar) -> Result<Action> {
@@ -153,9 +199,6 @@ impl Action {
     }
 
     pub fn verify(&self, org: &OrgState, epoch: u64) -> Result<()> {
-        if matches!(self.body, Body::Null | Body::Part { .. }) {
-            return Ok(());
-        }
         let p = self.proof.as_ref().ok_or_else(|| err!("missing proof"))?;
         let round = org.audit_round().ok_or_else(|| err!("no audit key"))?;
         if self.audit_round != round.round {
@@ -200,91 +243,4 @@ impl Action {
         d.finish()?;
         Ok(Action { body, audit_round, proof })
     }
-}
-
-pub const PAYLOAD_BASE: usize = 16 * 1024;
-
-pub fn min_payload(members: usize) -> usize {
-    padme(64 * members + PAYLOAD_BASE)
-}
-
-pub fn part_hash(index: u32, total: u32, next: &[u8; 32], data: &[u8]) -> [u8; 32] {
-    hash_parts("ehiko 2026 part", &[&index.to_le_bytes(), &total.to_le_bytes(), next, data])
-}
-
-pub fn part_capacity(members: usize) -> usize {
-    let empty = Action { body: Body::Part { index: 0, total: 0, next: [0; 32], data: Vec::new() }, audit_round: 0, proof: None };
-    min_payload(members) - 4 - empty.encode().len()
-}
-
-pub fn needs_parts(action: &Action, members: usize) -> bool {
-    action.encode().len() + 4 > min_payload(members)
-}
-
-pub fn split(action: &Action, members: usize) -> Vec<Action> {
-    let raw = action.encode();
-    let cap = part_capacity(members).max(1);
-    let pieces: Vec<&[u8]> = raw.chunks(cap).collect();
-    let total = pieces.len() as u32;
-    let mut out = Vec::with_capacity(pieces.len());
-    let mut next = [0u8; 32];
-    for (i, data) in pieces.iter().enumerate().rev() {
-        let index = i as u32;
-        let h = part_hash(index, total, &next, data);
-        out.push(Action { body: Body::Part { index, total, next, data: data.to_vec() }, audit_round: 0, proof: None });
-        next = h;
-    }
-    out.reverse();
-    out
-}
-
-pub fn seal_payload(keys: &Keyring, action: &Action, members: usize) -> Result<Vec<u8>> {
-    let epoch = keys.current().epoch;
-    let raw = action.encode();
-    let target = padme(raw.len() + 4).max(min_payload(members));
-    let mut padded = (raw.len() as u32).to_le_bytes().to_vec();
-    padded.extend_from_slice(&raw);
-    padded.resize(target, 0);
-    let mut out = epoch.to_le_bytes().to_vec();
-    out.extend_from_slice(&crate::crypto::seal::sym_seal(&keys.payload_key(epoch)?, &[b"ehiko payload".as_slice(), &epoch.to_le_bytes()].concat(), &padded));
-    Ok(out)
-}
-
-pub fn open_payload(keys: &Keyring, payload: &[u8]) -> Result<Action> {
-    if payload.len() < 4 {
-        bail!("short payload");
-    }
-    let epoch = u32::from_le_bytes(payload[..4].try_into().unwrap());
-    let padded = crate::crypto::seal::sym_open(&keys.payload_key(epoch)?, &[b"ehiko payload".as_slice(), &epoch.to_le_bytes()].concat(), &payload[4..])?;
-    let n = u32::from_le_bytes(padded[..4].try_into().unwrap()) as usize;
-    if n + 4 > padded.len() {
-        bail!("bad payload padding");
-    }
-    Action::decode(&padded[4..4 + n])
-}
-
-pub fn seal_team(keys: &Keyring, purpose: &[u8], plain: &[u8], min_len: usize) -> Result<Vec<u8>> {
-    let epoch = keys.current().epoch;
-    let target = padme(plain.len() + 4).max(min_len);
-    let mut padded = (plain.len() as u32).to_le_bytes().to_vec();
-    padded.extend_from_slice(plain);
-    padded.resize(target, 0);
-    let aad = [purpose, &epoch.to_le_bytes()].concat();
-    let mut out = epoch.to_le_bytes().to_vec();
-    out.extend_from_slice(&crate::crypto::seal::sym_seal(&keys.payload_key(epoch)?, &aad, &padded));
-    Ok(out)
-}
-
-pub fn open_team(keys: &Keyring, purpose: &[u8], data: &[u8]) -> Result<Vec<u8>> {
-    if data.len() < 4 {
-        bail!("short sealed data");
-    }
-    let epoch = u32::from_le_bytes(data[..4].try_into().unwrap());
-    let aad = [purpose, &epoch.to_le_bytes()].concat();
-    let padded = crate::crypto::seal::sym_open(&keys.payload_key(epoch)?, &aad, &data[4..])?;
-    let n = u32::from_le_bytes(padded[..4].try_into().unwrap()) as usize;
-    if n + 4 > padded.len() {
-        bail!("bad padding");
-    }
-    Ok(padded[4..4 + n].to_vec())
 }

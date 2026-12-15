@@ -2,8 +2,7 @@ use crate::cli::{cwd, open_repo, Args};
 use crate::client::{self, Submitted};
 use crate::identity::{self, Identity};
 use crate::repo::{vshort, Repo};
-use crate::store::Keyring;
-use crate::util::{display_path, hex, Result};
+use crate::util::{display_path, Result};
 use crate::{bail, err};
 use std::fs;
 use std::io::{BufRead, IsTerminal, Write};
@@ -75,7 +74,7 @@ pub fn start_project(dir: &Path, preset: Option<&str>) -> Result<Repo> {
         identity::save(&id)?;
         id
     };
-    let mut r = Repo::create(dir, id, Keyring::generate())?;
+    let mut r = Repo::create(dir, id)?;
     if dir.join(".git").exists() {
         if let Ok(out) = crate::gitio::import(&mut r, dir) {
             crate::gitio::print_import(&out);
@@ -88,7 +87,7 @@ pub fn start_project(dir: &Path, preset: Option<&str>) -> Result<Repo> {
 }
 
 pub fn wizard() -> Result<()> {
-    eprintln!("ehiko — private, anonymous version control\n");
+    eprintln!("ehiko — code hosting your team runs, with anonymous reviews\n");
     eprintln!("What do you want to do?");
     let pick = choose("choose 1, 2 or 3: ", &["Start a new project", "Join a team (you got a code like tiger-maple-river-4821)", "Practice first (a safe project just for you, nothing is shared)"])?;
     match pick {
@@ -115,7 +114,7 @@ fn wizard_start() -> Result<()> {
     let p = choose("choose 1-4: ", &options)?;
     let preset = PRESETS[p].0;
     let mut r = start_project(&dir, Some(preset))?;
-    println!("started an encrypted project in {}", display_path(&r.root));
+    println!("started a project in {}", display_path(&r.root));
     let c = crate::ops::changes(&r)?;
     if r.state.head.is_none() && !c.added.is_empty() {
         crate::ops::record(&mut r, "First version", "", false, false)?;
@@ -156,7 +155,6 @@ pub fn practice() -> Result<()> {
     println!("  ehiko history                  see every saved version");
     println!("  ehiko undo                     take back the last thing you did");
     println!("  ehiko idea try-something       work on a side idea without touching main");
-    println!("  ehiko ui                       the same things in your browser");
     println!("\ndelete the folder when you're done.");
     Ok(())
 }
@@ -529,7 +527,7 @@ fn share_current(r: &mut Repo) -> Result<String> {
         }
         let (s, _, head) = client::send(r, Some("main"))?;
         if let Submitted::Queued = s {
-            return Ok(client::queued_note("queued for the team; it goes out with cover traffic"));
+            return Ok(client::queued_note("handed to a teammate to send"));
         }
         let (v, _) = client::update(r)?;
         if v.main == Some(head) {
@@ -759,7 +757,7 @@ const FAQ: &[(&[&str], &str, &str)] = &[
     (&["recovery", "lost", "new computer", "key"], "ehiko recovery-code", "shows the code that restores your identity"),
     (&["vote", "voting"], "ehiko votes", "team changes waiting for your vote"),
     (&["rules", "settings", "configure", "config"], "ehiko settings", "team rules and this computer's settings"),
-    (&["ui", "window", "gui", "visual", "browser", "app"], "ehiko ui", "opens ehiko in your browser"),
+    (&["window", "gui", "visual", "browser", "app", "vs code", "vscode", "editor"], "the Ehiko extension for VS Code", "Ehiko works in the terminal; for buttons and panels, install the Ehiko extension in VS Code"),
     (&["upgrade", "new version of ehiko", "update ehiko"], "ehiko upgrade", "installs the newest ehiko (signed)"),
     (&["host", "server", "online", "offline"], "ehiko host", "lets teammates reach this computer (--background keeps it running)"),
 ];
@@ -814,11 +812,11 @@ fn distance(a: &str, b: &str) -> usize {
 
 pub const COMMANDS: &[&str] = &[
     "start", "join", "host", "invite", "save", "share", "idea", "ideas", "changes", "compare", "record", "history", "undo", "discard", "branch", "switch", "combine", "move",
-    "copy-change", "reverse", "sync", "propose", "review", "approve", "comment", "like", "admit", "votes", "vote", "settings", "config", "members", "access", "delegate",
-    "validators", "validate", "vote-host", "password", "import-git", "export-git", "login", "logout", "recover", "recovery-code", "audit", "cover", "heads", "witness",
-    "assist", "ai", "ask", "conflicts", "keep", "ui", "upgrade", "journal", "sbom", "version", "help", "relay", "update", "show", "api", "status", "init", "diff", "commit",
+    "copy-change", "reverse", "sync", "propose", "review", "approve", "comment", "resolve", "check", "checks", "like", "admit", "votes", "vote", "settings", "config", "members", "access", "delegate",
+    "validators", "validate", "vote-host", "password", "import-git", "export-git", "login", "logout", "recover", "recovery-code", "audit", "issues", "issue", "heads", "witness",
+    "assist", "ai", "ask", "conflicts", "keep", "upgrade", "journal", "sbom", "version", "help", "relay", "update", "show", "search", "blame", "api", "status", "init", "diff", "commit",
     "log", "checkout", "merge", "rebase", "cherry-pick", "revert", "clone", "pull", "push", "fetch", "watch", "serve", "register", "connect", "copy", "send", "admin",
-    "release", "add", "bench", "practice", "peers", "restore", "ignore", "backups", "bring-back",
+    "release", "add", "bench", "practice", "peers", "restore", "ignore", "backups", "bring-back", "setup", "protect", "unlock", "lock",
 ];
 
 pub fn suggest(cmd: &str) -> Option<&'static str> {
@@ -874,13 +872,9 @@ pub fn recovery_saved_path() -> PathBuf {
 }
 
 pub fn recovery_reminder_needed() -> bool {
-    identity::exists() && !recovery_saved_path().exists() && identity::load().map(|i| i.account != "local").unwrap_or(false)
+    !recovery_saved_path().exists() && identity::peek().is_some_and(|i| i.account != "local")
 }
 
-pub fn grouped_code(seed: &[u8; 32]) -> String {
-    let h = hex(seed);
-    h.as_bytes().chunks(4).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join("-")
-}
 
 pub fn recovery_code(a: &Args) -> Result<()> {
     if a.has("--saved") {
@@ -890,12 +884,11 @@ pub fn recovery_code(a: &Args) -> Result<()> {
         return Ok(());
     }
     let id = identity::load()?;
+    let grid = crate::words::grid(&id.key.seed());
     if let Some(path) = a.get("--file") {
         let p = PathBuf::from(path);
         let text = format!(
-            "ehiko recovery code\n===================\n\naccount: {}\n\n    {}\n\nThis code IS your identity. Anyone who has it can act as you.\nKeep it offline (print it, then delete this file), never send it to anyone.\n\nTo use it on a new computer:\n    ehiko recover {} --server HOST:PORT --key CODE\n",
-            id.account,
-            grouped_code(&id.key.seed()),
+            "Ehiko recovery words\n====================\n\naccount: {}\n\n{grid}\nThese 24 words are your identity key. Anyone who has them can act as you.\nKeep them offline: print this page, then delete the file. Don't send them to anyone.\n\nTo get your identity back on a new computer:\n    ehiko recover\n",
             id.account
         );
         fs::write(&p, text)?;
@@ -908,15 +901,12 @@ pub fn recovery_code(a: &Args) -> Result<()> {
         println!("when it's stored:  ehiko recovery-code --saved");
         return Ok(());
     }
-    eprintln!("this is your identity key — anyone who has it can act as you; store it offline and never share it");
-    println!("{}", grouped_code(&id.key.seed()));
-    eprintln!("when it's stored safely:  ehiko recovery-code --saved   (or save a printable copy: ehiko recovery-code --file recovery.txt)");
+    eprintln!("these 24 words are your identity key. Anyone who has them can act as you. Write them down and keep them offline\n");
+    print!("{grid}");
+    eprintln!("\nwhen they're stored safely:  ehiko recovery-code --saved   (or save a printable copy: ehiko recovery-code --file recovery.txt)");
     Ok(())
 }
 
-pub fn normalize_recovery(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_lowercase()
-}
 
 #[cfg(test)]
 mod tests {
@@ -939,7 +929,5 @@ mod tests {
         assert_eq!(suggest("sav"), Some("save"));
         assert_eq!(suggest("xyzzy"), None);
         assert_eq!(offline_answer("how do I undo that").map(|x| x.0), Some("ehiko undo"));
-        assert_eq!(normalize_recovery("ABcd-12 34"), "abcd1234");
-        assert_eq!(grouped_code(&[0u8; 32]).len(), 64 + 15);
     }
 }

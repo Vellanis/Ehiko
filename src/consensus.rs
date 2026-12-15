@@ -162,7 +162,6 @@ pub struct Node {
     mempool: Mutex<Vec<(Vec<u8>, Instant)>>,
     me: SigningKey,
     node_key: SigningKey,
-    sessions: net::Sessions,
     host: Option<String>,
     base_ms: u64,
     tx: Mutex<Sender<ConsMsg>>,
@@ -229,7 +228,7 @@ impl Node {
         Ok(next)
     }
 
-    fn handle(&self, req: Req) -> Result<Resp> {
+    fn handle(&self, req: Req, reader: Option<[u8; 32]>) -> Result<Resp> {
         match req {
             Req::Submit { entry } => Ok(Resp::Accepted { height: self.submit(entry)? }),
             Req::Consensus { msg } => {
@@ -242,19 +241,26 @@ impl Node {
             }
             Req::Blocks { from, max } => {
                 let c = self.chain.lock().unwrap();
+                let member = c.state.may_read(reader);
                 let top = c.state.height;
                 let mut out = Vec::new();
                 let mut h = from.max(1);
                 while h <= top && out.len() < max.min(500) as usize {
-                    out.push(c.raw(h)?);
+                    out.push(if member { c.raw(h)? } else { crate::chain::withhold_team_content(&c.raw(h)?)? });
                     h += 1;
                 }
                 Ok(Resp::Blocks(out))
             }
             Req::Head => {
                 let c = self.chain.lock().unwrap();
+                let member = c.state.may_read(reader);
                 let h = c.state.height;
-                Ok(Resp::Head { height: h, block: if h > 0 { Some(c.raw(h)?) } else { None } })
+                let block = match h {
+                    0 => None,
+                    _ if member => Some(c.raw(h)?),
+                    _ => Some(crate::chain::withhold_team_content(&c.raw(h)?)?),
+                };
+                Ok(Resp::Head { height: h, block })
             }
             _ => bail!("a validator only accepts submissions, consensus messages and block requests"),
         }
@@ -263,7 +269,7 @@ impl Node {
     fn handle_frame(&self, frame: &[u8]) -> Result<Vec<u8>> {
         match frame.first() {
             Some(0) => Ok(net::hello_reply(&self.node_key.public, &self.org)),
-            Some(1) => self.sessions.serve(&self.node_key, &frame[1..], |req| match self.handle(req) {
+            Some(1) => net::serve(&self.node_key, &frame[1..], |req, reader| match self.handle(req, reader) {
                 Ok(r) => r,
                 Err(e) => Resp::Err(e.0),
             }),
@@ -618,10 +624,11 @@ pub fn node_key(data: &Path) -> Result<SigningKey> {
 }
 
 pub fn run_validator(me: SigningKey, o: ValidatorOptions) -> Result<()> {
+    net::set_reader(&me);
     let chain = Chain::open(&o.data.join("blocks"))?;
     let nk = node_key(&o.data)?;
     let (tx, rx) = channel();
-    let node = Arc::new(Node { chain: Mutex::new(chain), mempool: Mutex::new(Vec::new()), me, node_key: nk, sessions: net::Sessions::default(), host: o.host.clone(), base_ms: o.base_ms, tx: Mutex::new(tx), org: o.org.clone() });
+    let node = Arc::new(Node { chain: Mutex::new(chain), mempool: Mutex::new(Vec::new()), me, node_key: nk, host: o.host.clone(), base_ms: o.base_ms, tx: Mutex::new(tx), org: o.org.clone() });
     let l = TcpListener::bind(&o.listen).map_err(|e| err!("can't listen on {}: {e}", o.listen))?;
     {
         let n = node.clone();

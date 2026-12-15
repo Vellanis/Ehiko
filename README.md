@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-    <img src="docs/assets/banner-light.png" alt="Ehiko: private, anonymous version control" width="100%">
+    <img src="docs/assets/banner-light.png" alt="Ehiko: code hosting your team runs" width="100%">
   </picture>
 </p>
 
@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4b47c4?style=flat-square" alt="License: AGPL-3.0"></a>
 </p>
 
-Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes anonymously. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko). The website is [ehiko.org](https://ehiko.org).
+Ehiko is code hosting that your team runs itself. It keeps the history of your code on your own computers, and teammates review changes, comment on lines, track issues and run checks anonymously. You can use it from the terminal or with the [Ehiko extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko). The website is [ehiko.org](https://ehiko.org).
 
 <p align="center">
   <a href="docs/GETTING_STARTED.md"><img src="https://img.shields.io/badge/Get_started-4b47c4?style=for-the-badge" alt="Get started"></a>
@@ -23,9 +23,9 @@ Ehiko is version control for teams that want privacy. It keeps the history of yo
 
 ### What it's for
 
-<img src="docs/assets/icons/encrypted.svg" width="18" align="top" alt=""> **Private history.** Keep versions of your files on a host that stores them only in encrypted form.
+<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Your own hosting.** Your team hosts its code on its own computers, with history stored compressed. No company runs a server for you.
 
-<img src="docs/assets/icons/anonymous.svg" width="18" align="top" alt=""> **Anonymous reviews.** Approve and comment on changes anonymously.
+<img src="docs/assets/icons/anonymous.svg" width="18" align="top" alt=""> **Anonymous reviews.** Approve, comment on lines, open issues and report test results anonymously, or add your name when you want.
 
 <img src="docs/assets/icons/rules.svg" width="18" align="top" alt=""> **Team decisions.** Agree on rules together instead of one admin deciding.
 
@@ -42,19 +42,19 @@ This is the Ehiko extension for VS Code. You type what you changed and press **S
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.png">
-    <img src="docs/assets/how-it-works-light.png" alt="You save a change, the host keeps it encrypted, and the team approves it" width="100%">
+    <img src="docs/assets/how-it-works-light.png" alt="You save a change, your team hosts it, and the team approves it" width="100%">
   </picture>
 </p>
 
-Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it anonymously, and members' computers check the team's rules. The [how it works](docs/HOW_IT_WORKS.md) page explains the details.
+You save a change on your computer. A computer your team runs stores it, compressed. Teammates approve it anonymously, and members' computers check the team's rules. The [how it works](docs/HOW_IT_WORKS.md) page explains the details.
 
-### What the host can see
+### Who can see what
 
-The host stores your files, file and folder names, save messages, comments and votes in encrypted form, and it does not learn which member did what. While VS Code is open, the extension sends small encrypted messages on a fixed clock, and your actions take their place. Large saves go out in equal pieces. This hides when you work and how big your saves are, at the cost of speed: a shared change can take around 5 minutes to arrive.
+Code is stored plain and compressed, so the team, the host and your network can read it. The host only hands the code to team members. People outside the team see the team's names and votes, which they need to join, but not its code or comments.
 
-The host can still see when your editor is open, your network address unless you use a relay, the time of team changes such as joins and votes, and the total size of the history. The [limitations](docs/LIMITATIONS.md) page lists the rest.
+Approvals, comments, issues and check results carry no names. Ring signatures prove that a team member sent them without showing which one. When a teammate's computer is online, your changes go out through it, so the host can't link them to your network address. Team auditors can reveal the author of one anonymous entry, and the whole team sees that this happened.
 
-The team keys and all connections also use ML-KEM, a method designed to resist future quantum computers, and connection keys are replaced every few minutes. If the host goes offline, the team can let validators carry on, or let a backup host it chose take over on its own.
+If the host goes offline, the team can let validators carry on, let a backup host take over, or vote to run with no host at all. The [limitations](docs/LIMITATIONS.md) page lists what Ehiko doesn't hide.
 
 ### Get started
 

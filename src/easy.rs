@@ -4,7 +4,6 @@ use crate::client::{self, Remote, Submitted, View};
 use crate::identity::{self, Identity};
 use crate::repo::{vshort, Repo};
 use crate::server::HostOptions;
-use crate::store::Keyring;
 use crate::util::{display_path, hex, Result};
 use crate::{bail, err};
 use std::fs;
@@ -127,7 +126,7 @@ fn account_name(a: &Args, existing: Option<&Identity>) -> Result<String> {
 
 fn show_recovery(id: &Identity) {
     if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-        println!("\nRECOVERY CODE (write it down and keep it offline; it is your identity key):\n  {}\n", crate::guide::grouped_code(&id.key.seed()));
+        println!("\nRECOVERY WORDS (write them down and keep them offline; they are your identity key):\n\n{}", crate::words::grid(&id.key.seed()));
         if crate::guide::interactive() {
             if let Ok(a) = crate::guide::ask("save a printable copy to a file? [y/N]: ") {
                 if a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes") {
@@ -181,17 +180,23 @@ pub fn join(a: &Args) -> Result<()> {
     let (addr, key, org_name) = resolve_invite(&invite, a.get("--relay"))?;
     let relay = if by_code { None } else { a.get("--relay").map(|s| s.to_string()) };
     let existing = if identity::exists() { Some(identity::load()?) } else { None };
-    let me = existing.as_ref().map(|i| i.public()).unwrap_or([0u8; 32]);
-    let (org, granted) = client::peek_team(&addr, key, &me)?;
+    let org = client::peek_team(&addr, key)?;
     if !org.founded {
         return found(a, &invite, &addr, key, relay, existing);
     }
-    if existing.as_ref().is_some_and(|id| org.account_of(&id.public()).is_some()) && granted {
+    if existing.as_ref().is_some_and(|id| org.account_of(&id.public()).is_some()) {
         return arrive(a, &addr, key, &org_name, relay);
     }
     let account = account_name(a, existing.as_ref())?;
     let registered = existing.as_ref().is_some_and(|id| org.pending.get(&account) == Some(&id.public()) || org.account_of(&id.public()).is_some());
-    if !registered {
+    if !registered && org.hostless() {
+        let seed = existing.as_ref().map(|i| i.key.seed()).unwrap_or_else(crate::crypto::rng::bytes32);
+        let id = Identity::from_seed(&account, &seed);
+        identity::save(&id)?;
+        client::request_join(&addr, key, &id)?;
+        println!("asked to join {org_name} as '{account}' (the team has no host; your request went to its validators)");
+        show_recovery(&id);
+    } else if !registered {
         let pw = crate::netcli::password("choose a password: ")?;
         let (id, _, _) = client::register(&addr, &account, &pw)?;
         println!("registered as '{account}' with {org_name}");
@@ -209,8 +214,8 @@ pub fn join(a: &Args) -> Result<()> {
     let start = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(1500));
-        let (o, g) = client::peek_team(&addr, key, &id.public())?;
-        if o.account_of(&id.public()).is_some() && g {
+        let o = client::peek_team(&addr, key)?;
+        if o.account_of(&id.public()).is_some() {
             break;
         }
         if start.elapsed().as_secs() > limit {
@@ -267,8 +272,8 @@ fn found(a: &Args, invite: &str, addr: &str, key: [u8; 32], relay: Option<String
                     i
                 }
             };
-            let r = Repo::create(&cwd(), id, Keyring::generate())?;
-            println!("started an encrypted project in {}", display_path(&r.root));
+            let r = Repo::create(&cwd(), id)?;
+            println!("started a project in {}", display_path(&r.root));
             r.root.clone()
         }
     };
@@ -345,6 +350,7 @@ fn vote_on(r: &mut Repo, v: &View, op: GovOp) -> Result<()> {
     let rem = client::require_remote(r)?;
     let desc = op.describe();
     let id = op.id();
+    v.org.check_op(&op)?;
     client::submit_gov(r, &rem, v, op)?;
     let (v2, _) = client::update(r)?;
     if v2.org.applied_ops.iter().any(|(_, o)| o.id() == id) {
@@ -448,6 +454,17 @@ pub fn settings(a: &Args) -> Result<()> {
             println!("you now use the AI model '{value}'");
             return Ok(());
         }
+        "host" if matches!(value, "none" | "off") => {
+            let (v, _) = client::update(&mut r)?;
+            if v.org.hostless() {
+                println!("the team already runs without a host");
+                return Ok(());
+            }
+            if !v.org.consensus {
+                bail!("first let validators agree on blocks:  ehiko settings ordering validators  (each member who holds votes keeps  ehiko validate --background  running)");
+            }
+            return vote_on(&mut r, &v, GovOp::MoveHost { pubkey: [0u8; 32], address: String::new() });
+        }
         "host" => {
             let (addr, done) = client::vote_host(&mut r, value)?;
             if done {
@@ -515,7 +532,7 @@ pub fn propose(_a: &Args) -> Result<()> {
                 println!("  it needed no approvals — main is now {}", vshort(&head));
             }
         }
-        Submitted::Queued => println!("proposal {}", client::queued_note("queued; it goes out with the next cover message")),
+        Submitted::Queued => println!("proposal {}", client::queued_note("handed to a teammate to send")),
     }
     Ok(())
 }
@@ -569,16 +586,16 @@ pub fn resolve_number(r: &mut Repo, s: &str) -> Result<String> {
 
 pub fn status() -> Result<()> {
     let Ok(mut r) = open_repo() else {
-        println!("ehiko — private, anonymous version control\n");
+        println!("ehiko — code hosting your team runs, with anonymous reviews\n");
         println!("not inside a project. To begin:");
         println!("  ehiko start myproject      a new project on this computer");
         println!("  ehiko join CODE            join a team with the code someone sent you");
         println!("  ehiko invite               (inside a project) get a code for teammates");
-        println!("\nall commands: ehiko help    a visual version: ehiko ui (inside a project)");
+        println!("\nall commands: ehiko help    buttons and panels: the Ehiko extension for VS Code");
         return Ok(());
     };
     if crate::guide::recovery_reminder_needed() {
-        println!("! keep your recovery code safe: run  ehiko recovery-code  (then  ehiko recovery-code --saved)\n");
+        println!("! keep your recovery words safe: run  ehiko recovery-code  (then  ehiko recovery-code --saved)\n");
     }
     let c = crate::ops::changes(&r)?;
     let n = c.added.len() + c.changed.len() + c.removed.len();
@@ -712,7 +729,92 @@ pub fn validators(_a: &Args) -> Result<()> {
     Ok(())
 }
 
+fn validator_pid(root: &std::path::Path) -> Option<u32> {
+    let pid: u32 = fs::read_to_string(root.join(".ehiko").join("validator.pid")).ok()?.trim().parse().ok()?;
+    let alive = if cfg!(windows) {
+        std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string())).unwrap_or(false)
+    } else {
+        std::path::Path::new(&format!("/proc/{pid}")).exists() || std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    };
+    alive.then_some(pid)
+}
+
+fn validate_background(a: &Args) -> Result<()> {
+    let root = crate::repo::find_root(&cwd())?;
+    let log = root.join(".ehiko").join("validator.log");
+    if a.has("--stop") {
+        match validator_pid(&root) {
+            Some(pid) => {
+                if cfg!(windows) {
+                    std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status()?;
+                } else {
+                    std::process::Command::new("kill").arg(pid.to_string()).status()?;
+                }
+                let _ = fs::remove_file(root.join(".ehiko").join("validator.pid"));
+                println!("stopped the validator on this computer");
+            }
+            None => println!("no validator is running in the background for this project"),
+        }
+        return Ok(());
+    }
+    if let Some(pid) = validator_pid(&root) {
+        println!("the validator already runs in the background (process {pid})");
+        return Ok(());
+    }
+    let data = root.join(".ehiko").join("validator");
+    fs::create_dir_all(&data)?;
+    let port = match a.get("--listen").and_then(|l| l.rsplit(':').next()).and_then(|p| p.parse::<u16>().ok()) {
+        Some(p) => p,
+        None => match fs::read_to_string(data.join("port")).ok().and_then(|p| p.trim().parse::<u16>().ok()) {
+            Some(p) => p,
+            None => std::net::TcpListener::bind("0.0.0.0:0")?.local_addr()?.port(),
+        },
+    };
+    fs::write(data.join("port"), port.to_string())?;
+    let bind = std::env::var("EHIKO_HOST_BIND").unwrap_or_else(|_| "0.0.0.0".into());
+    let mut c = std::process::Command::new(std::env::current_exe()?);
+    c.arg("validate").arg("--listen").arg(format!("{bind}:{port}"));
+    for f in ["--public", "--block-ms"] {
+        if let Some(v) = a.get(f) {
+            c.arg(f).arg(v);
+        }
+    }
+    let f = fs::File::create(&log)?;
+    c.current_dir(&root).stdin(std::process::Stdio::null()).stdout(f.try_clone()?).stderr(f);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0000_0008 | 0x0000_0200);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    crate::util::private_std_handles();
+    let child = c.spawn()?;
+    fs::write(root.join(".ehiko").join("validator.pid"), child.id().to_string())?;
+    let wait = crate::util::spin("starting the validator");
+    let start = Instant::now();
+    loop {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            break;
+        }
+        if start.elapsed() > Duration::from_secs(60) {
+            bail!("the validator didn't start — see {}", display_path(&log));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    wait.done();
+    println!("validating in the background on port {port}");
+    println!("log: {}   stop:  ehiko validate --stop", display_path(&log));
+    Ok(())
+}
+
 pub fn validate(a: &Args) -> Result<()> {
+    if a.has("--background") || a.has("--stop") {
+        return validate_background(a);
+    }
     let mut r = open_repo()?;
     client::require_remote(&r)?;
     let listen = a.get("--listen").unwrap_or("0.0.0.0:7090").to_string();
@@ -725,14 +827,22 @@ pub fn validate(a: &Args) -> Result<()> {
     let data = r.dot.join("validator");
     fs::create_dir_all(data.join("blocks"))?;
     let nk = crate::consensus::node_key(&data)?;
-    let (v, _) = client::update(&mut r)?;
+    let v = match client::update(&mut r) {
+        Ok((v, _)) => v,
+        Err(e) => {
+            println!("couldn't reach the team right now ({}); starting from the history on this computer", e.0);
+            client::replay(&mut r)?
+        }
+    };
     let rem = client::require_remote(&r)?;
     let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).ok_or_else(|| err!("you're not a member of this team yet"))?;
     if v.org.validators.get(&me) != Some(&(public.clone(), nk.public)) {
-        client::submit_signed(&rem, &r.id.key, crate::chain::SignedBody::ValidatorAddress { address: public.clone(), node_key: nk.public })?;
-        println!("published your validator address {public}");
+        match client::submit_signed(&rem, &r.id.key, crate::chain::SignedBody::ValidatorAddress { address: public.clone(), node_key: nk.public }) {
+            Ok(_) => println!("published your validator address {public}"),
+            Err(e) => println!("couldn't publish your validator address yet ({}); run this again when teammates are online", e.0),
+        }
     }
-    let (v, _) = client::update(&mut r)?;
+    let v = client::update(&mut r).map(|(v, _)| v).or_else(|_| client::replay(&mut r))?;
     let chain = r.dot.join("chain");
     for e in fs::read_dir(&chain)?.flatten() {
         let dst = data.join("blocks").join(e.file_name());
@@ -741,6 +851,7 @@ pub fn validate(a: &Args) -> Result<()> {
         }
     }
     let held = v.org.weights().get(&me).copied().unwrap_or(0);
+    let rem = client::require_remote(&r)?;
     println!("validator for '{me}' listening on {listen} — you hold {}", plural(held as usize, "vote"));
     if !v.org.consensus {
         println!("the team still lets the host order blocks; switch with  ehiko settings ordering validators");

@@ -1,9 +1,9 @@
 [package]
 name = "ehiko"
-version = "0.12.0"
+version = "0.15.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Private, encrypted, anonymous version control"
+description = "Code hosting your team runs, with anonymous reviews, issues and checks"
 license = "AGPL-3.0-only"
 repository = "https://github.com/Vellanis/Ehiko"
 readme = "README.md"

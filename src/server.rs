@@ -36,7 +36,6 @@ struct Inner {
 pub struct Server {
     source_alive: std::sync::atomic::AtomicBool,
     key: SigningKey,
-    sessions: net::Sessions,
     dir: PathBuf,
     org: String,
     inner: Mutex<Inner>,
@@ -85,7 +84,6 @@ impl Server {
         let s = Server {
             source_alive: std::sync::atomic::AtomicBool::new(false),
             key,
-            sessions: net::Sessions::default(),
             dir: dir.to_path_buf(),
             org: org.trim().to_string(),
             inner: Mutex::new(Inner {
@@ -118,6 +116,15 @@ impl Server {
         self.inner.lock().unwrap().state.host
     }
 
+    pub fn is_member(&self, key: &[u8; 32]) -> bool {
+        self.inner.lock().unwrap().state.members.values().any(|m| m.pubkey == *key)
+    }
+
+    pub fn trusted_node(&self, key: &[u8; 32]) -> bool {
+        let g = self.inner.lock().unwrap();
+        *key == g.state.host || g.state.validators.values().any(|(_, n)| n == key)
+    }
+
     pub fn org(&self) -> String {
         self.org.clone()
     }
@@ -141,7 +148,7 @@ impl Server {
 
     pub fn accept_gossip(&self, entry: Vec<u8>) -> Result<bool> {
         if self.is_host() {
-            return match self.handle_inner(Req::Submit { entry }) {
+            return match self.handle_inner(Req::Submit { entry }, None) {
                 Ok(_) => Ok(true),
                 Err(e) if e.0.contains("already") => Ok(false),
                 Err(e) => Err(e),
@@ -162,6 +169,12 @@ impl Server {
         }
         if g.state.in_consensus() {
             Self::forward(&g.state, entry.clone());
+        } else if !g.state.host_address.is_empty() && g.state.host != [0u8; 32] {
+            let ep = net::Endpoint { server: g.state.host_address.clone(), relay: None, server_pub: g.state.host };
+            let e = entry.clone();
+            std::thread::spawn(move || {
+                let _ = ep.call(&Req::Submit { entry: e }, false);
+            });
         }
         g.pending.push(entry);
         Ok(true)
@@ -329,18 +342,19 @@ impl Server {
         !name.is_empty() && name.len() <= 64 && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.')
     }
 
-    pub fn handle(&self, req: Req) -> Resp {
+    pub fn handle(&self, req: Req, reader: Option<[u8; 32]>) -> Resp {
         if let Req::Mesh { msg } = &req {
             return crate::mesh::handle(msg);
         }
-        match self.handle_inner(req) {
+        match self.handle_inner(req, reader) {
             Ok(r) => r,
             Err(e) => Resp::Err(e.0),
         }
     }
 
-    fn handle_inner(&self, req: Req) -> Result<Resp> {
+    fn handle_inner(&self, req: Req, reader: Option<[u8; 32]>) -> Result<Resp> {
         let mut g = self.inner.lock().unwrap();
+        let member = g.state.may_read(reader);
         match req {
             Req::RegisterStart { account, blinded } => {
                 if !self.active(&g) {
@@ -475,7 +489,8 @@ impl Server {
                 let mut size = 0usize;
                 let mut h = from.max(1);
                 while h <= top && out.len() < max.min(1000) as usize && size < 64 << 20 {
-                    let b = fs::read(self.block_path(h))?;
+                    let raw = fs::read(self.block_path(h))?;
+                    let b = if member { raw } else { crate::chain::withhold_team_content(&raw)? };
                     size += b.len();
                     out.push(b);
                     h += 1;
@@ -522,7 +537,11 @@ impl Server {
             Req::Head => {
                 let h = g.state.height;
                 drop(g);
-                let block = if h > 0 { Some(fs::read(self.block_path(h))?) } else { None };
+                let block = match h {
+                    0 => None,
+                    _ if member => Some(fs::read(self.block_path(h))?),
+                    _ => Some(crate::chain::withhold_team_content(&fs::read(self.block_path(h))?)?),
+                };
                 Ok(Resp::Head { height: h, block })
             }
         }
@@ -593,7 +612,7 @@ impl Server {
     pub fn handle_frame(&self, frame: &[u8]) -> Result<Vec<u8>> {
         match frame.first() {
             Some(0) => Ok(net::hello_reply(&self.public(), &self.org)),
-            Some(1) => self.sessions.serve(&self.key, &frame[1..], |req| self.handle(req)),
+            Some(1) => net::serve(&self.key, &frame[1..], |req, reader| self.handle(req, reader)),
             _ => bail!("bad frame"),
         }
     }
@@ -622,7 +641,8 @@ fn follow_once(srv: &Server, source: &str) -> Result<usize> {
     let ep = net::Endpoint { server: source.into(), relay: None, server_pub: pk };
     let mut added = 0;
     loop {
-        let Resp::Blocks(bs) = ep.call(&Req::Blocks { from: srv.height() + 1, max: 500 }, false)? else { bail!("unexpected reply") };
+        let key = net::reader().unwrap_or_else(|| srv.signing_key());
+        let Resp::Blocks(bs) = ep.call_as(&Req::Blocks { from: srv.height() + 1, max: 500 }, &key)? else { bail!("unexpected reply") };
         if bs.is_empty() {
             return Ok(added);
         }
@@ -726,7 +746,8 @@ pub fn run_host(dir: &Path, org: &str, o: HostOptions) -> Result<()> {
             for ep in f.validator_endpoints() {
                 loop {
                     let from = f.height() + 1;
-                    let Ok(Resp::Blocks(bs)) = ep.call(&Req::Blocks { from, max: 100 }, false) else { break };
+                    let key = net::reader().unwrap_or_else(|| f.signing_key());
+                    let Ok(Resp::Blocks(bs)) = ep.call_as(&Req::Blocks { from, max: 100 }, &key) else { break };
                     if bs.is_empty() {
                         break;
                     }

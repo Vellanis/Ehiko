@@ -31,6 +31,44 @@ fn enabled() -> bool {
     !matches!(std::env::var("EHIKO_BACKUP").as_deref(), Ok("off") | Ok("0") | Ok("no"))
 }
 
+fn folder() -> Option<PathBuf> {
+    crate::config::get("backup-folder").filter(|f| f != "off" && !f.is_empty()).map(|f| PathBuf::from(f).join("ehiko-backups"))
+}
+
+pub fn roots() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if !enabled() {
+        return v;
+    }
+    if crate::config::get_or_default("backup-here") != "off" {
+        v.push(root());
+    }
+    v.extend(folder());
+    v
+}
+
+fn folder_root(f: &str) -> PathBuf {
+    let p = PathBuf::from(f);
+    if p.join("ehiko-backups").is_dir() { p.join("ehiko-backups") } else { p }
+}
+
+pub fn check_folder(f: &str) -> Result<String> {
+    let p = PathBuf::from(f);
+    let p = if p.is_absolute() { p } else { crate::cli::cwd().join(p) };
+    let dir = p.join("ehiko-backups");
+    fs::create_dir_all(&dir).map_err(|e| err!("can't write to {}: {e}", crate::util::display_path(&p)))?;
+    let test = dir.join(".write-test");
+    fs::write(&test, b"").map_err(|e| err!("can't write to {}: {e}", crate::util::display_path(&p)))?;
+    let _ = fs::remove_file(&test);
+    Ok(crate::util::display_path(&p.canonicalize()?))
+}
+
+pub fn refresh_vaults() {
+    if let Some(f) = folder() {
+        let _ = crate::identity::copy_vault_to(&f);
+    }
+}
+
 fn same(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(x), Ok(y)) => x == y,
@@ -58,8 +96,23 @@ fn write_info(i: &Info) -> Result<()> {
     Ok(())
 }
 
+fn list_in(root: &Path) -> Vec<Info> {
+    fs::read_dir(root).map(|it| it.flatten().filter_map(|e| read_info(&e.path())).collect()).unwrap_or_default()
+}
+
 pub fn list() -> Vec<Info> {
-    let mut v: Vec<Info> = fs::read_dir(root()).map(|it| it.flatten().filter_map(|e| read_info(&e.path())).collect()).unwrap_or_default();
+    let mut places = vec![root()];
+    places.extend(folder());
+    let mut v: Vec<Info> = Vec::new();
+    for p in places {
+        for i in list_in(&p) {
+            match v.iter_mut().find(|x| x.key == i.key) {
+                Some(x) if x.time >= i.time => {}
+                Some(x) => *x = i,
+                None => v.push(i),
+            }
+        }
+    }
     v.sort_by(|a, b| b.time.cmp(&a.time).then(a.name.cmp(&b.name)));
     v
 }
@@ -88,28 +141,52 @@ fn private_dir(d: &Path) -> Result<()> {
 }
 
 pub fn maybe(r: &Repo) {
-    if enabled() {
+    if !roots().is_empty() {
         let _ = take(r, false);
     }
 }
 
 pub fn take(r: &Repo, force: bool) -> Result<bool> {
+    let places = roots();
+    let Some(first) = places.first() else { return Ok(false) };
     let mut key = project_key(&r.dot)?;
-    let mut dir = root().join(&key);
     let head = r.state.head.map(|h| hex(&h)).unwrap_or_default();
-    if let Some(i) = read_info(&dir) {
+    if let Some(i) = read_info(&first.join(&key)) {
         if !same(&i.origin, &r.root) {
             let copy = is_project(&i.origin) && fs::read_to_string(i.origin.join(DOT).join("id")).map(|s| s.trim() == key).unwrap_or(false);
             if copy {
                 let _ = fs::remove_file(r.dot.join("id"));
                 key = project_key(&r.dot)?;
-                dir = root().join(&key);
             }
         } else if !force && i.head == head && now() < i.time + EVERY {
             return Ok(false);
         }
     }
-    private_dir(&root())?;
+    if let Ok((tree, _)) = r.snapshot() {
+        let _ = r.write_local("unsaved", &tree);
+    }
+    let name = r.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
+    let mut done = false;
+    let mut first_err = None;
+    for (n, place) in places.iter().enumerate() {
+        match take_into(r, place, &key, &name, &head) {
+            Ok(t) => done |= t,
+            Err(e) if n == 0 => first_err = Some(e),
+            Err(_) => {}
+        }
+        if n > 0 || *place != root() {
+            let _ = crate::identity::copy_vault_to(place);
+        }
+    }
+    match first_err {
+        Some(e) if !done => Err(e),
+        _ => Ok(done),
+    }
+}
+
+fn take_into(r: &Repo, place: &Path, key: &str, name: &str, head: &str) -> Result<bool> {
+    let dir = place.join(key);
+    private_dir(place)?;
     private_dir(&dir)?;
     let lock = dir.join("lock");
     let fresh = fs::metadata(&lock).and_then(|m| m.modified()).map(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(600)).unwrap_or(false);
@@ -117,11 +194,12 @@ pub fn take(r: &Repo, force: bool) -> Result<bool> {
         return Ok(false);
     }
     fs::write(&lock, b"")?;
+    let wait = crate::util::spin("backing up");
     let res = sync(&r.dot, &dir.join("files"));
+    wait.done();
     let _ = fs::remove_file(&lock);
     res?;
-    let name = r.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
-    write_info(&Info { key: key.clone(), dir: dir.clone(), origin: r.root.clone(), name, time: now(), head })?;
+    write_info(&Info { key: key.to_string(), dir: dir.clone(), origin: r.root.clone(), name: name.to_string(), time: now(), head: head.to_string() })?;
     Ok(true)
 }
 
@@ -221,25 +299,81 @@ fn pick<'a>(all: &'a [Info], a: &Args) -> Result<&'a Info> {
     }
 }
 
-pub fn show() -> Result<()> {
-    let all = list();
-    {
-        if all.is_empty() {
-            println!("there are no backups yet. ehiko keeps one for each project on this computer after you save.");
-            return Ok(());
-        }
-        println!("backups of your projects, newest first:");
-        for (n, i) in all.iter().enumerate() {
-            let state = if is_project(&i.origin) { "" } else { "  (the folder is gone)" };
-            println!("  {}  {}  saved {}  {}{state}", n + 1, i.name, ago(i.time), crate::util::display_path(&i.origin));
-        }
-        println!("bring one back with  ehiko bring-back NUMBER  (add  --into FOLDER  to choose where)");
+fn place_of(i: &Info) -> String {
+    match i.dir.parent() {
+        Some(p) if same(p, &root()) => String::new(),
+        Some(p) => format!("  in {}", crate::util::display_path(p.parent().unwrap_or(p))),
+        None => String::new(),
     }
+}
+
+pub fn show(a: &Args) -> Result<()> {
+    let all = match a.get("--from") {
+        Some(f) => {
+            let mut v = list_in(&folder_root(f));
+            v.sort_by(|a, b| b.time.cmp(&a.time).then(a.name.cmp(&b.name)));
+            v
+        }
+        None => list(),
+    };
+    if all.is_empty() {
+        println!("there are no backups yet. ehiko keeps one for each project after you save.");
+        return Ok(());
+    }
+    println!("backups of your projects, newest first:");
+    for (n, i) in all.iter().enumerate() {
+        let state = if is_project(&i.origin) { "" } else { "  (the folder is gone)" };
+        println!("  {}  {}  saved {}  {}{state}{}", n + 1, i.name, ago(i.time), crate::util::display_path(&i.origin), place_of(i));
+    }
+    let from = a.get("--from").map(|f| format!(" --from {f}")).unwrap_or_default();
+    println!("bring one back with  ehiko bring-back NUMBER{from}  (add  --into FOLDER  to choose where)");
     Ok(())
 }
 
+fn restore_identity(a: &Args, from: Option<&Path>) -> Result<crate::identity::Identity> {
+    use crate::identity;
+    if let Some(w) = a.get("--words") {
+        let seed = crate::words::decode(w)?;
+        let account = a.get("--account").unwrap_or("local");
+        let id = identity::Identity::from_seed(account, &seed);
+        if !identity::exists() {
+            identity::save(&id)?;
+            let _ = fs::write(crate::guide::recovery_saved_path(), "confirmed\n");
+        }
+        return Ok(id);
+    }
+    if identity::exists() {
+        if !identity::has_password() {
+            return identity::load();
+        }
+        if identity::mode() == "session" && identity::session_left().is_some() {
+            if let Some(id) = identity::peek() {
+                return Ok(id);
+            }
+        }
+        let pw = identity::ask_password("your Ehiko password: ")?;
+        return if identity::mode() == "session" { identity::unlock(&pw) } else { identity::check_password(&pw) };
+    }
+    if let Some(v) = from.map(|f| f.join("identity.vault")).filter(|v| v.is_file()) {
+        let pw = identity::ask_password("your Ehiko password: ")?;
+        return identity::adopt_vault(&v, &pw);
+    }
+    bail!("this computer has no Ehiko identity yet. Add your recovery words:  --words \"WORD WORD ...\"")
+}
+
 pub fn bring_back(a: &Args) -> Result<()> {
-    let all = list();
+    let from = a.get("--from").map(folder_root);
+    let all = match &from {
+        Some(f) => {
+            let mut v = list_in(f);
+            if v.is_empty() {
+                bail!("there are no Ehiko backups in {}", crate::util::display_path(f));
+            }
+            v.sort_by(|a, b| b.time.cmp(&a.time).then(a.name.cmp(&b.name)));
+            v
+        }
+        None => list(),
+    };
     let info = pick(&all, a)?;
     let target = match a.get("--into") {
         Some(f) => PathBuf::from(f),
@@ -249,18 +383,39 @@ pub fn bring_back(a: &Args) -> Result<()> {
     if is_project(&target) {
         bail!("{} already has an ehiko project", crate::util::display_path(&target));
     }
+    let id = restore_identity(a, from.as_deref())?;
     fs::create_dir_all(&target)?;
     crate::repo::make_room(&target)?;
+    let wait = crate::util::spin("bringing the project back");
     sync(&info.dir.join("files"), &target.join(DOT))?;
-    let mut r = Repo::open(&target, crate::identity::load()?)?;
+    wait.done();
+    let mut r = match Repo::open(&target, id) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = fs::remove_dir_all(target.join(DOT));
+            bail!("{}. This backup was made with another identity: add the recovery words of that identity with  --words", e.0);
+        }
+    };
     let before = r.begin_op()?;
     let (_, wc) = r.snapshot()?;
+    let unsaved = r.read_local_opt("unsaved").ok().flatten().and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
     let mut want = wc.clone();
-    want.extend(r.head_flat()?);
+    let mut extra = 0;
+    match unsaved.map(|t| crate::store::objects::flatten(&r.store, &t)) {
+        Some(Ok(flat)) => {
+            let head = r.head_flat()?;
+            extra = flat.iter().filter(|(p, e)| head.get(*p) != Some(e)).count() + head.keys().filter(|p| !flat.contains_key(*p)).count();
+            want.extend(flat);
+        }
+        _ => want.extend(r.head_flat()?),
+    }
     let n = want.iter().filter(|(p, e)| wc.get(*p) != Some(e)).count();
     r.materialize(&wc, &want)?;
     r.commit_op("bring the project back from a backup", before)?;
     let _ = take(&r, true);
     println!("brought back {} into {} with {n} file{} and its history up to the backup from {}", info.name, crate::util::display_path(&r.root), if n == 1 { "" } else { "s" }, ago(info.time));
+    if extra > 0 {
+        println!("{extra} of them had unsaved edits, which are back as unsaved changes");
+    }
     Ok(())
 }

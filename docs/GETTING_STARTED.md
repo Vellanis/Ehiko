@@ -32,6 +32,20 @@ cargo install --path .
 
 Cargo puts the `ehiko` program in its `bin` folder, which is normally already on your PATH. Run `ehiko version` to check that it worked.
 
+### Choose how Ehiko works for you
+
+After installing, the install script runs `ehiko setup`. If you installed another way, Ehiko offers the setup before your first command, and asks again until it's done. You can also run `ehiko setup` yourself at any time. It asks about the basics:
+
+- **New or returning.** On a computer without an identity, you can start fresh or bring yours back with your 24 recovery words.
+- **Your password.** Ehiko asks for it either when you start working or only when you bring back a backup.
+- **Your recovery words.** Write the 24 words on paper. Ehiko asks for two of them to check.
+- **Your backups.** Keep compressed backups on this computer, in a folder you choose, or both.
+- **Working with a team.** Whether `ehiko save` also sends your work for review, and whether your changes go out through a teammate's computer so the host can't tell who sent them.
+- **Your network.** Whether this computer keeps a copy of the team's history for teammates, asks your router to open a port, finds teammates on your network, and which relay to use.
+- **The assistant.** If a model server runs on your computer, setup offers to use it for the assistant.
+
+At the end, setup lists the commands for more choices, such as `ehiko config` for this computer and `ehiko settings` for your team. It then asks whether you want to follow Akim Kern, who makes Ehiko, on X or LinkedIn for news about new versions. It prints the links you choose. Press Enter to skip.
+
 ### Keeping Ehiko up to date
 
 Run `ehiko upgrade` to install the newest release. Ehiko only installs a release whose manifest is signed with the Ehiko release key, and it checks the size and fingerprint of the download before it replaces anything. Run `ehiko upgrade --check` to see whether a newer release exists without installing it.
@@ -50,7 +64,7 @@ You can also give a folder name, and Ehiko creates it for you.
 ehiko start myproject --preset just-me
 ```
 
-The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder and protected for your user account. Ehiko also shows you a recovery code. Write the recovery code down and keep it somewhere safe, because it is the only way to move your identity to another computer or to get it back after a lost laptop.
+The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder, protected for your user account and by your password, if you set one. Your 24 recovery words are the way to move your identity to another computer or to get it back after a lost laptop, so keep them somewhere safe.
 
 If the folder already contains a Git repository, Ehiko brings in its history automatically.
 
@@ -119,7 +133,7 @@ A member lets you in with:
 ehiko admit YOUR-NAME
 ```
 
-Members can also use the "Let them in" button in the browser page or the VS Code extension.
+Members can also use the "Let them in" button in the VS Code extension.
 
 ## Ask for help
 

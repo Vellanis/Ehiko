@@ -81,6 +81,7 @@ pub fn parse_manifest(text: &str, key: &[u8; 32]) -> Result<Manifest> {
 }
 
 fn fetch(url: &str, out: &Path) -> Result<()> {
+    let _wait = crate::util::spin("downloading");
     if let Some(p) = url.strip_prefix("file://") {
         fs::copy(p, out).map_err(|e| err!("can't read {p}: {e}"))?;
         return Ok(());
@@ -205,7 +206,7 @@ pub fn sbom(a: &Args) -> Result<()> {
         format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
     };
     let json = format!(
-        "{{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.5\",\n  \"serialNumber\": \"urn:uuid:{serial}\",\n  \"version\": 1,\n  \"metadata\": {{\n    \"tools\": [{{\"name\": \"ehiko sbom\", \"version\": \"{VERSION}\"}}],\n    \"component\": {{\n      \"type\": \"application\",\n      \"bom-ref\": \"ehiko\",\n      \"name\": \"ehiko\",\n      \"version\": \"{VERSION}\",\n      \"purl\": \"pkg:generic/ehiko@{VERSION}\",\n      \"description\": \"private, anonymous version control; all cryptography implemented in-tree\",\n      \"hashes\": [{{\"alg\": \"BLAKE3\", \"content\": \"{hash}\"}}],\n      \"properties\": [{{\"name\": \"ehiko:platform\", \"value\": \"{}\"}}, {{\"name\": \"ehiko:third-party-dependencies\", \"value\": \"0\"}}]\n    }}\n  }},\n  \"components\": [],\n  \"dependencies\": [{{\"ref\": \"ehiko\", \"dependsOn\": []}}]\n}}\n",
+        "{{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.5\",\n  \"serialNumber\": \"urn:uuid:{serial}\",\n  \"version\": 1,\n  \"metadata\": {{\n    \"tools\": [{{\"name\": \"ehiko sbom\", \"version\": \"{VERSION}\"}}],\n    \"component\": {{\n      \"type\": \"application\",\n      \"bom-ref\": \"ehiko\",\n      \"name\": \"ehiko\",\n      \"version\": \"{VERSION}\",\n      \"purl\": \"pkg:generic/ehiko@{VERSION}\",\n      \"description\": \"code hosting a team runs itself, with anonymous reviews; all cryptography implemented in-tree\",\n      \"hashes\": [{{\"alg\": \"BLAKE3\", \"content\": \"{hash}\"}}],\n      \"properties\": [{{\"name\": \"ehiko:platform\", \"value\": \"{}\"}}, {{\"name\": \"ehiko:third-party-dependencies\", \"value\": \"0\"}}]\n    }}\n  }},\n  \"components\": [],\n  \"dependencies\": [{{\"ref\": \"ehiko\", \"dependsOn\": []}}]\n}}\n",
         platform()
     );
     match a.get("--out") {

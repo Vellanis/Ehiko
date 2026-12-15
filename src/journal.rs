@@ -13,7 +13,7 @@ const READ_ONLY: &[&str] = &[
     "conflicts", "ideas", "ask", "heads", "witness", "bench", "show", "access", "status", "log", "diff", "update", "fetch", "pull",
 ];
 
-const SECRET_FLAGS: &[&str] = &["--key", "--password", "--token"];
+const SECRET_FLAGS: &[&str] = &["--key", "--password", "--token", "--words"];
 
 pub fn should_log(cmd: &str, args: &[String]) -> bool {
     if READ_ONLY.contains(&cmd) {
@@ -110,7 +110,7 @@ pub fn record(cmd: &str, args: &[String], outcome: &str) {
             Some(e) => (e.seq + 1, hex(&e.hash())),
             None => (1, hex(&[0u8; 32])),
         };
-        let id = identity::load().ok();
+        let id = identity::peek();
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let outcome: String = outcome.replace(['\t', '\n', '\r'], " ").chars().take(160).collect();
         let mut e = Entry {

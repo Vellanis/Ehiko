@@ -37,7 +37,7 @@ If you are on a team, `ehiko save` also sends your work to the team for review. 
 
 ### If the project folder is deleted
 
-After you save, Ehiko keeps a backup of each project's history in a `backups` folder next to your identity. The backup is encrypted like the project. If the folder is deleted, open an empty folder in the same place and click Start a project here in VS Code, or run `ehiko bring-back --here`. `ehiko backups` lists every backup, and `ehiko bring-back NUMBER --into FOLDER` brings one back somewhere else. Changes you had not saved are not in the backup. Set `EHIKO_BACKUP=off` to turn backups off.
+Ehiko keeps a compressed backup of each project, with its history and the unsaved edits it had the last time Ehiko ran there. If the folder is deleted, run `ehiko bring-back --here` in an empty folder in the same place, or click Start a project here in VS Code. `ehiko backups` lists every backup, and `ehiko bring-back NUMBER --into FOLDER` brings one back somewhere else. If you set a password, Ehiko asks for it first. [Keeping your work safe](#keeping-your-work-safe) explains the choices.
 
 ### Leaving files out
 
@@ -98,6 +98,40 @@ Approvals, comments and likes don't carry your name. Members can check that they
 
 A proposal joins the main version when it has as many approvals as the team's rules require.
 
+### Comments on lines
+
+To point at one line, add the file and line number. In VS Code, open a proposal's changes and click the plus next to a line.
+
+```sh
+ehiko comment 1 "This can be empty" --file src/save.rs --line 42
+ehiko resolve c:1a2b3c4d
+```
+
+`ehiko review` shows each comment with its file and line, and marks the ones that are resolved.
+
+### Checks
+
+A team can list its tests in a file called `ehiko.checks` on main, one per line, such as `tests: cargo test`. `ehiko check 1` runs them on proposal 1 in a temporary folder and posts the result without your name. `ehiko review` then shows how many members saw each check pass or fail.
+
+Checks run the proposal's code on your computer, so Ehiko asks first. Only run them on code from people you trust.
+
+## Issues
+
+Issues keep track of bugs, tasks and ideas. They are anonymous unless you add `--name`.
+
+```sh
+ehiko issue new "Saving fails on Windows" --body "It happens on the second save" --label bug
+ehiko issues
+ehiko issue comment 1 "Same here"
+ehiko issue assign 1 ana
+```
+
+When you fix one, write "fixes #1" in your save message. The issue closes when your change reaches main. The VS Code extension lists issues in its Issues view.
+
+## Finding things
+
+`ehiko search TEXT` finds text in your files. With `--history`, it lists the saves that added or removed it. `ehiko blame FILE` shows which save last changed each line. Saves carry no names, so blame shows the save and its message.
+
 ## Team decisions
 
 Team changes, such as adding a member, removing a member or changing a rule, go through anonymous votes.
@@ -115,13 +149,29 @@ For example, `ehiko settings votes-needed 3` proposes that team changes need thr
 
 A team has a host that puts changes in order. The host can be any member's computer, which is what `ehiko invite` sets up, or a dedicated server started with `ehiko host --data DIR`.
 
-The host stores data in encrypted form, and it does not decide what is allowed. Members' computers check the rules and signatures themselves.
+The host stores the team's history and gives the code only to members. It does not decide what is allowed. Members' computers check the rules and signatures themselves.
 
 If the host disappears or the team wants to move, another member runs `ehiko host` and the members who decide team changes run `ehiko vote-host` with the new host's invite. Once enough votes arrive, members follow the new host. The old host's permission is not needed.
 
 To make this happen on its own, a member who can host runs `ehiko host`, and the team names that computer as a backup with `ehiko settings backup-hosts INVITE --after 10m`. If the host is then offline for ten minutes, members' computers vote for the backup by themselves.
 
 A team can also let several members agree on each change together, so that no single computer puts changes in order. This is described in [How Ehiko works](HOW_IT_WORKS.md#agreeing-without-a-single-host).
+
+## A team without a host
+
+A team can stop needing a host altogether. Members' computers then keep the history, agree on each change and let newcomers in. The host's computer can be switched off for good.
+
+1. Each member who holds votes keeps a validator running with `ehiko validate --background`. It starts again with the same command after a restart, and `ehiko validate --stop` stops it.
+2. The team lets validators agree on changes with `ehiko settings ordering validators`.
+3. The team votes to run without a host with `ehiko settings host none`.
+
+From then on, `ehiko invite` gives a line that points to a member's validator, and newcomers join with it as usual. Their request goes to the validators, and a member lets them in with `ehiko admit NAME`. On a new computer, members get their identity back with their recovery words instead of a host password.
+
+The team keeps working while validators holding more than two thirds of the votes are online. With fewer, changes wait until enough of them are back. To name a host again later, vote with `ehiko settings host INVITE`.
+
+### Who sees your address
+
+Ehiko passes your changes to a teammate's computer first, so the host and validators can't tell they came from you. If no teammate's computer can be reached, Ehiko sends them straight on. `ehiko config hide-sender off` turns this off.
 
 ## Teammates on other networks
 
@@ -131,11 +181,7 @@ A computer behind a home router asks the router to open a port. If that does not
 
 Run `ehiko peers` to see which teammates' computers this one knows about and how others can reach it.
 
-At least one member's computer must be reachable from the internet for teammates on other networks to connect. If none is, a team can run a relay with `ehiko relay --listen 0.0.0.0:7071` on any reachable machine and point the host at it with `ehiko config relay ADDRESS`. A relay only carries encrypted traffic.
-
-## The browser page
-
-Run `ehiko ui` inside a project to open the everyday actions in your browser. The page only answers your own computer and needs a private link that Ehiko creates each time, which keeps other people and other websites out.
+At least one member's computer must be reachable from the internet for teammates on other networks to connect. If none is, a team can run a relay with `ehiko relay --listen 0.0.0.0:7071` on any reachable machine and point the host at it with `ehiko config relay ADDRESS`. A relay only passes traffic on.
 
 ## The VS Code extension
 
@@ -151,7 +197,7 @@ Ehiko works with AI models that run on your own computer, so your code stays wit
 
 `ehiko ai models` lists your model servers and what they offer. `ehiko ai add NAME URL` adds a server, for example `ehiko ai add lmstudio http://127.0.0.1:1234`. Ehiko finds out which kind of server it is. `ehiko ai use NAME` picks the model you use, and `--model NAME` picks one for a single command. `ehiko ai test` checks that it answers.
 
-A server on another computer receives your code unencrypted, so Ehiko only uses it if you add it with `--remote`. Ehiko speaks plain HTTP. To use a cloud model, run a local gateway such as LiteLLM and add its local address.
+A server on another computer receives your code, so Ehiko only uses it if you add it with `--remote`. Ehiko speaks plain HTTP. To use a cloud model, run a local gateway such as LiteLLM and add its local address.
 
 The team can agree on one model with `ehiko settings ai-model NAME`, which goes through a vote like other team rules. Everyone uses that model unless they pick their own.
 
@@ -164,7 +210,7 @@ In each project you decide what the assistant may do. Nothing is allowed until y
 - `ehiko ai allow run "cargo test"` lets it run that command to check its work. Commands run on a copy of your files. Only the commands you allow can run, without a shell.
 - `ehiko ai allow propose` lets it send its idea to the team for review, anonymously like any proposal.
 
-`ehiko ai deny ...` takes a permission back, and `ehiko ai permissions` shows them. In VS Code, the assistant panel has a switch for each.
+`ehiko ai deny WHAT` takes a permission back, and `ehiko ai permissions` shows them. In VS Code, the assistant panel has a switch for each.
 
 ### Working with it
 
@@ -175,7 +221,7 @@ In each project you decide what the assistant may do. Nothing is allowed until y
 
 ### Sharing a model with the team
 
-A teammate with a strong computer can run `ehiko ai share` in the team's project. It prints a code, and others add the model with `ehiko ai add NAME CODE --shared`. Requests are encrypted and signed so that only members of the team can use the model, and the person sharing it can't tell which member asked. The person sharing it does see the questions and code that are sent, like any teammate could.
+A teammate with a strong computer can run `ehiko ai share` in the team's project. It prints a code, and others add the model with `ehiko ai add NAME CODE --shared`. Requests are signed so that only members of the team can use the model, and the person sharing it can't tell which member asked. The person sharing it does see the questions and code that are sent, like any teammate could.
 
 ### Smaller helpers
 
@@ -195,14 +241,47 @@ Ehiko understands Git's command names, so `commit`, `status`, `log`, `checkout`,
 
 Ehiko stays out of Git's way. Its `.ehiko` folder hides itself from Git, and in a Git repository Ehiko adds `ehiko.policy` and `.ehikoignore` to `.git/info/exclude`, which only affects your computer.
 
-`ehiko import-git PATH` brings in the history of a Git repository. `ehiko start` does this automatically when the folder already has one. `ehiko export-git DIR` writes a plain Git copy of your project, with authors and times hidden.
+`ehiko import-git PATH` brings in the history of a Git repository. `ehiko start` does this automatically when the folder already has one. Local branches come in with their names. Branches that only exist on a remote, such as `origin/feature`, come in as `feature`. If a local branch and its remote differ, the remote one comes in as `origin-NAME`. Tags, submodules, authors and dates stay out. `ehiko export-git DIR` writes a plain Git copy of your project, with authors and times hidden.
 
 Ehiko does not keep a live two-way connection with GitHub, because GitHub can read what you store there, which is what Ehiko is designed to avoid.
 
+## Keeping your work safe
+
+Ehiko works like a wallet. Your identity key opens your projects. A password protects the key on this computer, and 24 recovery words get it back on any computer. Run `ehiko setup` to make these choices. Until you do, Ehiko offers it before each command you type in a terminal.
+
+### Your password
+
+Set it with `ehiko protect`. You choose when Ehiko asks for it:
+
+- `ehiko config ask-password restore` asks only when you bring back a backup. Day to day, nothing changes.
+- `ehiko config ask-password session` asks when you start working, then stays unlocked for the hours in `ehiko config unlock-hours`. `ehiko lock` locks it sooner. With `unlock-hours 0`, Ehiko asks for each command.
+
+If you forget the password, your recovery words still work.
+
+### Your recovery words
+
+`ehiko recovery-code` shows them. Write them on paper and keep them offline. Anyone who has them can act as you. On a new computer, `ehiko recover` asks for them and puts your identity back.
+
+### Where backups go
+
+Backups stay on this computer unless you turn that off with `ehiko config backup-here off`. To survive a lost or broken computer, also keep them in a folder you choose, such as a USB stick or a folder that syncs to the cloud:
+
+```sh
+ehiko config backup-folder E:\
+```
+
+The folder gets your projects, compressed, and a copy of your password file. Anyone with the folder can read the code in it. On a new computer, bring a project back from it:
+
+```sh
+ehiko bring-back 1 --from E:\
+```
+
+Ehiko asks for your password. Without the password, add your recovery words with `--words "WORD WORD"`, all 24 of them.
+
+In a team, the host also keeps the shared history. After you get your identity back, joining the team again brings that history back. Ideas you hadn't shared are only in your own backups.
+
 ## Security tools
 
-- `ehiko recovery-code` shows your recovery code again. `ehiko recovery-code --file F` writes a printable copy.
 - `ehiko journal` shows a signed record of the actions taken on this computer, and `ehiko journal --verify` checks that nobody has edited or removed entries.
 - `ehiko heads` and `ehiko witness` check whether the host shows members the same history.
-- `ehiko cover` sends one encrypted message every 5 minutes. Your shared changes, approvals and comments take the place of these messages, and large saves go out in equal pieces, so the host does not see when you work or how big a save is. The VS Code extension does this for you while VS Code is open. `--every 10m` changes the pace, and the whole team should use the same one.
 - `ehiko sbom` writes a software bill of materials.

@@ -1,6 +1,4 @@
-use crate::crypto::seal;
 use crate::crypto::ed25519::SigningKey;
-use crate::crypto::{Point, Scalar};
 use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::io::{Read, Write};
@@ -334,157 +332,113 @@ pub struct Endpoint {
     pub server_pub: [u8; 32],
 }
 
-const STALE: &[u8] = b"ehiko stale session";
-const ROTATE: Duration = Duration::from_secs(600);
-const CLIENT_TTL: Duration = Duration::from_secs(300);
+const CLOCK_SLACK: u64 = 24 * 3600;
 
-struct SessionKey {
-    xpub: [u8; 32],
-    x: Scalar,
-    ek: Vec<u8>,
-    dk: Vec<u8>,
-    sig: [u8; 64],
-    made: std::time::Instant,
+static READER: std::sync::Mutex<Option<SigningKey>> = std::sync::Mutex::new(None);
+
+pub fn set_reader(key: &SigningKey) {
+    *READER.lock().unwrap() = Some(key.clone());
 }
 
-impl Drop for SessionKey {
-    fn drop(&mut self) {
-        for b in self.dk.iter_mut() {
-            *b = 0;
-        }
-    }
+pub fn reader() -> Option<SigningKey> {
+    READER.lock().unwrap().clone()
 }
 
-#[derive(Default)]
-pub struct Sessions {
-    keys: std::sync::Mutex<Vec<SessionKey>>,
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn session_message(xpub: &[u8; 32], ek: &[u8]) -> Vec<u8> {
-    [b"ehiko 2026 session key".as_slice(), xpub, ek].concat()
+fn request_message(server_pub: &[u8; 32], time: u64, nonce: &[u8; 16], body: &[u8]) -> [u8; 32] {
+    crate::crypto::blake3::hash_parts("ehiko 2026 request", &[server_pub, &time.to_le_bytes(), nonce, body])
 }
 
-fn session_keys(dh: &Point, eph: &[u8; 32], xpub: &[u8; 32], kem_key: &[u8; 32], kem_ct: &[u8], server_pub: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
-    let d = dh.compress();
-    let parts: [&[u8]; 6] = [&d, eph, xpub, kem_key, kem_ct, server_pub];
-    (crate::crypto::blake3::hash_parts("ehiko 2026 session request", &parts), crate::crypto::blake3::hash_parts("ehiko 2026 session response", &parts))
+fn response_message(server_pub: &[u8; 32], nonce: &[u8; 16], resp: &[u8]) -> [u8; 32] {
+    crate::crypto::blake3::hash_parts("ehiko 2026 response", &[server_pub, nonce, resp])
 }
 
-impl Sessions {
-    fn fresh(key: &SigningKey) -> SessionKey {
-        let x = Scalar::random();
-        let xpub = Point::mul_base(&x).compress();
-        let (ek, dk) = crate::crypto::mlkem::keygen_from_seed(&crate::crypto::rng::bytes64());
-        let sig = key.sign(&session_message(&xpub, &ek));
-        SessionKey { xpub, x, ek, dk, sig, made: std::time::Instant::now() }
-    }
-
-    fn rotate(&self, key: &SigningKey) {
-        let mut k = self.keys.lock().unwrap();
-        if k.first().map(|s| s.made.elapsed() >= ROTATE).unwrap_or(true) {
-            k.insert(0, Sessions::fresh(key));
-            k.truncate(2);
-        }
-    }
-
-    pub fn serve(&self, key: &SigningKey, payload: &[u8], handle: impl FnOnce(Req) -> Resp) -> Result<Vec<u8>> {
-        self.rotate(key);
-        match payload.first() {
-            Some(0) => {
-                let k = self.keys.lock().unwrap();
-                let s = &k[0];
-                let mut e = Enc::new();
-                e.raw(&s.xpub).bytes(&s.ek).raw(&s.sig);
-                Ok(e.finish())
-            }
-            Some(1) => {
-                let ct_len = crate::crypto::mlkem::CT_LEN;
-                if payload.len() < 1 + 32 + ct_len + 32 + 24 + 16 {
-                    bail!("request too short");
-                }
-                let xpub: [u8; 32] = payload[1..33].try_into().unwrap();
-                let kem_ct = &payload[33..33 + ct_len];
-                let rest = &payload[33 + ct_len..];
-                let eph: [u8; 32] = rest[..32].try_into().unwrap();
-                let nonce: [u8; 24] = rest[32..56].try_into().unwrap();
-                let found = {
-                    let k = self.keys.lock().unwrap();
-                    k.iter().find(|s| s.xpub == xpub).map(|s| (s.x.clone(), s.dk.clone()))
-                };
-                let Some((x, dk)) = found else { return Ok(STALE.to_vec()) };
-                let e = Point::decode_checked(&eph)?;
-                let kem_key = crate::crypto::mlkem::decaps(&dk, kem_ct)?;
-                let (k, rk) = session_keys(&e.mul(&x), &eph, &xpub, &kem_key, kem_ct, &key.public);
-                let plain = crate::crypto::chacha::open(&k, &nonce, b"ehiko request", &rest[56..])?;
-                let req = Req::decode(&plain)?;
-                Ok(seal::sym_seal(&rk, b"ehiko response", &handle(req).encode()))
-            }
-            _ => bail!("old request format: update ehiko on both computers"),
-        }
-    }
+fn is_read(req: &Req) -> bool {
+    matches!(req, Req::Blocks { .. } | Req::Head | Req::Mesh { .. })
 }
 
-static CLIENT_SESSIONS: std::sync::Mutex<Vec<(String, [u8; 32], [u8; 32], Vec<u8>, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
-
-fn client_session(addr: &str, server_pub: &[u8; 32], fresh: bool) -> Result<([u8; 32], Vec<u8>)> {
-    if !fresh {
-        let c = CLIENT_SESSIONS.lock().unwrap();
-        if let Some((_, _, x, ek, t)) = c.iter().find(|(a, k, _, _, t)| a == addr && k == server_pub && t.elapsed() < CLIENT_TTL) {
-            let _ = t;
-            return Ok((*x, ek.clone()));
-        }
-    }
-    let b = exchange(addr, &[1u8, 0u8])?;
-    let mut d = Dec::new(&b);
-    let xpub = d.arr32()?;
-    let ek = d.bytes()?;
-    let sig: [u8; 64] = d.raw(64)?.try_into().map_err(|_| err!("bad session offer"))?;
-    if !crate::crypto::ed25519::verify(server_pub, &session_message(&xpub, &ek), &sig) || ek.len() != crate::crypto::mlkem::EK_LEN {
-        bail!("the server's session key isn't signed by its pinned key");
-    }
-    let mut c = CLIENT_SESSIONS.lock().unwrap();
-    c.retain(|(a, k, _, _, _)| !(a == addr && k == server_pub));
-    c.push((addr.to_string(), *server_pub, xpub, ek.clone(), std::time::Instant::now()));
-    Ok((xpub, ek))
-}
-
-fn build_request(xpub: &[u8; 32], ek: &[u8], server_pub: &[u8; 32], body: &[u8]) -> Result<(Vec<u8>, [u8; 32])> {
-    let x = Point::decode_checked(xpub)?;
-    let (kem_key, kem_ct) = crate::crypto::mlkem::encaps(ek)?;
-    let e = Scalar::random();
-    let eph = Point::mul_base(&e).compress();
-    let (k, rk) = session_keys(&x.mul(&e), &eph, xpub, &kem_key, &kem_ct, server_pub);
-    let nonce = crate::crypto::rng::bytes24();
-    let mut p = Vec::with_capacity(1 + 32 + kem_ct.len() + 56 + body.len() + 16);
-    p.push(1u8);
-    p.extend_from_slice(xpub);
-    p.extend_from_slice(&kem_ct);
-    p.extend_from_slice(&eph);
+pub fn build_request(server_pub: &[u8; 32], body: &[u8], reader: Option<&SigningKey>) -> ([u8; 16], Vec<u8>) {
+    let nonce: [u8; 16] = crate::crypto::rng::bytes32()[..16].try_into().unwrap();
+    let time = now_secs();
+    let (who, sig) = match reader {
+        Some(k) => (k.public, k.sign(&request_message(server_pub, time, &nonce, body))),
+        None => ([0u8; 32], [0u8; 64]),
+    };
+    let mut p = Vec::with_capacity(1 + 16 + 8 + 32 + 64 + body.len());
+    p.push(2u8);
     p.extend_from_slice(&nonce);
-    p.extend_from_slice(&crate::crypto::chacha::seal(&k, &nonce, b"ehiko request", body));
-    Ok((p, rk))
+    p.extend_from_slice(&time.to_le_bytes());
+    p.extend_from_slice(&who);
+    p.extend_from_slice(&sig);
+    p.extend_from_slice(body);
+    (nonce, p)
+}
+
+pub fn serve(key: &SigningKey, payload: &[u8], handle: impl FnOnce(Req, Option<[u8; 32]>) -> Resp) -> Result<Vec<u8>> {
+    match payload.first() {
+        Some(2) => {
+            if payload.len() < 1 + 16 + 8 + 32 + 64 {
+                bail!("request too short");
+            }
+            let nonce: [u8; 16] = payload[1..17].try_into().unwrap();
+            let time = u64::from_le_bytes(payload[17..25].try_into().unwrap());
+            let who: [u8; 32] = payload[25..57].try_into().unwrap();
+            let sig: [u8; 64] = payload[57..121].try_into().unwrap();
+            let body = &payload[121..];
+            let reader = if who == [0u8; 32] {
+                None
+            } else {
+                if now_secs().abs_diff(time) > CLOCK_SLACK {
+                    bail!("this computer's clock is more than a day off from the host's");
+                }
+                if !crate::crypto::ed25519::verify(&who, &request_message(&key.public, time, &nonce, body), &sig) {
+                    bail!("request signature invalid");
+                }
+                Some(who)
+            };
+            let resp = handle(Req::decode(body)?, reader).encode();
+            let mut out = key.sign(&response_message(&key.public, &nonce, &resp)).to_vec();
+            out.extend_from_slice(&resp);
+            Ok(out)
+        }
+        _ => bail!("old request format: update ehiko on both computers"),
+    }
+}
+
+pub fn open_response(server_pub: &[u8; 32], nonce: &[u8; 16], resp: &[u8]) -> Result<Resp> {
+    if resp.len() < 64 {
+        bail!("response too short");
+    }
+    let sig: [u8; 64] = resp[..64].try_into().unwrap();
+    if !crate::crypto::ed25519::verify(server_pub, &response_message(server_pub, nonce, &resp[64..]), &sig) {
+        bail!("response isn't signed by the expected host (wrong server key?)");
+    }
+    Resp::decode(&resp[64..])
 }
 
 impl Endpoint {
     pub fn call(&self, req: &Req, anonymous: bool) -> Result<Resp> {
-        let addr = if anonymous { self.relay.as_deref().unwrap_or(&self.server) } else { &self.server };
-        let body = req.encode();
-        let mut fresh = false;
-        loop {
-            let (xpub, ek) = client_session(addr, &self.server_pub, fresh)?;
-            let (payload, rk) = build_request(&xpub, &ek, &self.server_pub, &body)?;
-            let mut frame = vec![1u8];
-            frame.extend_from_slice(&payload);
-            let resp = exchange(addr, &frame)?;
-            if resp == STALE && !fresh {
-                fresh = true;
-                continue;
-            }
-            let plain = seal::sym_open(&rk, b"ehiko response", &resp).map_err(|_| err!("response failed authentication (wrong server key?)"))?;
-            return match Resp::decode(&plain)? {
-                Resp::Err(m) => bail!("server: {m}"),
-                r => Ok(r),
-            };
+        let reader = if is_read(req) { reader() } else { None };
+        self.send(req, anonymous, reader.as_ref())
+    }
+
+    pub fn call_as(&self, req: &Req, key: &SigningKey) -> Result<Resp> {
+        self.send(req, false, Some(key))
+    }
+
+    fn send(&self, req: &Req, anonymous: bool, reader: Option<&SigningKey>) -> Result<Resp> {
+        let _wait = crate::util::spin("talking to your team's host");
+        let addr = if anonymous && reader.is_none() { self.relay.as_deref().unwrap_or(&self.server) } else { &self.server };
+        let (nonce, payload) = build_request(&self.server_pub, &req.encode(), reader);
+        let mut frame = vec![1u8];
+        frame.extend_from_slice(&payload);
+        let resp = exchange(addr, &frame)?;
+        match open_response(&self.server_pub, &nonce, &resp)? {
+            Resp::Err(m) => bail!("server: {m}"),
+            r => Ok(r),
         }
     }
 }
@@ -510,27 +464,23 @@ mod session_tests {
     use super::*;
 
     #[test]
-    fn session_roundtrip_stale_and_wrong_signer() {
-        let key = SigningKey::generate();
-        let srv = Sessions::default();
-        let offer = srv.serve(&key, &[0u8], |_| Resp::Err("x".into())).unwrap();
-        let mut d = Dec::new(&offer);
-        let xpub = d.arr32().unwrap();
-        let ek = d.bytes().unwrap();
-        let sig: [u8; 64] = d.raw(64).unwrap().try_into().unwrap();
-        assert!(crate::crypto::ed25519::verify(&key.public, &session_message(&xpub, &ek), &sig));
-        assert!(!crate::crypto::ed25519::verify(&SigningKey::generate().public, &session_message(&xpub, &ek), &sig));
-        let (p, rk) = build_request(&xpub, &ek, &key.public, &Req::Head.encode()).unwrap();
-        let resp = srv.serve(&key, &p, |r| if matches!(r, Req::Head) { Resp::Err("got head".into()) } else { Resp::Err("other".into()) }).unwrap();
-        let plain = seal::sym_open(&rk, b"ehiko response", &resp).unwrap();
-        assert!(matches!(Resp::decode(&plain).unwrap(), Resp::Err(m) if m == "got head"));
-        let other = Point::mul_base(&Scalar::random()).compress();
-        let (p2, _) = build_request(&other, &ek, &key.public, &Req::Head.encode()).unwrap();
-        assert_eq!(srv.serve(&key, &p2, |_| Resp::Err("x".into())).unwrap(), STALE);
+    fn plain_requests_are_signed_both_ways() {
+        let host = SigningKey::generate();
+        let me = SigningKey::generate();
+        let (nonce, p) = build_request(&host.public, &Req::Head.encode(), Some(&me));
+        let resp = serve(&host, &p, |r, who| if matches!(r, Req::Head) && who == Some(me.public) { Resp::Err("got head".into()) } else { Resp::Err("other".into()) }).unwrap();
+        assert!(matches!(open_response(&host.public, &nonce, &resp).unwrap(), Resp::Err(m) if m == "got head"));
+        assert!(open_response(&SigningKey::generate().public, &nonce, &resp).is_err());
+        assert!(open_response(&host.public, &[9; 16], &resp).is_err());
+        let (n2, anon) = build_request(&host.public, &Req::Head.encode(), None);
+        let r2 = serve(&host, &anon, |_, who| Resp::Err(format!("{}", who.is_some()))).unwrap();
+        assert!(matches!(open_response(&host.public, &n2, &r2).unwrap(), Resp::Err(m) if m == "false"));
         let mut bad = p.clone();
         let n = bad.len();
         bad[n - 1] ^= 1;
-        assert!(srv.serve(&key, &bad, |_| Resp::Err("x".into())).is_err());
-        assert!(srv.serve(&key, &[7u8], |_| Resp::Err("x".into())).is_err());
+        assert!(serve(&host, &bad, |_, _| Resp::Ok).is_err());
+        let (_, other_host) = build_request(&SigningKey::generate().public, &Req::Head.encode(), Some(&me));
+        assert!(serve(&host, &other_host, |_, _| Resp::Ok).is_err());
+        assert!(serve(&host, &[7u8], |_, _| Resp::Ok).is_err());
     }
 }

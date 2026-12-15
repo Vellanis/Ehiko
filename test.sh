@@ -292,16 +292,10 @@ as gina save "Combine dessert"
 as gina recrod
 as gina ask "how do I take back a mistake"
 
-step 21 access review, journal, browser UI
+step 21 access review and journal
 as gina access
 as gina journal -n 8
 as gina journal --verify
-(cd "$D/gina" && EHIKO_HOME="$D/.gina" exec ehiko ui --no-open --port 7095 > "$D/ui.log" 2>&1) &
-UIPID=$!
-sleep 1; head -2 "$D/ui.log"
-curl -s -o /dev/null -w "page: %{http_code}  " http://127.0.0.1:7095/ 2>/dev/null || echo "(curl not installed — open the link above in a browser)"
-curl -s -o /dev/null -w "api without token: %{http_code}\n" http://127.0.0.1:7095/api/state 2>/dev/null
-kill $UIPID 2>/dev/null; wait $UIPID 2>/dev/null
 
 step 22 relay: reaching a host that nobody can connect to directly
 RL=127.0.0.1:7096

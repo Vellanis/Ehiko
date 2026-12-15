@@ -1,4 +1,4 @@
-use crate::actions::{open_payload, seal_payload, Action, Body};
+use crate::actions::{Action, Body};
 use crate::chain::*;
 use crate::crypto::ring::RingProof;
 use crate::crypto::threshold::Dleq;
@@ -9,7 +9,7 @@ use crate::net::{hello, Endpoint, Req, Resp};
 use crate::ops::flat_changes;
 use crate::policy::{self, Policy};
 use crate::repo::{cshort, vshort, Repo};
-use crate::store::{Id, Keyring, Object};
+use crate::store::{Id, Object};
 use crate::util::{hex, unhex32, Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -32,7 +32,7 @@ impl Remote {
 }
 
 pub fn load_remote(r: &Repo) -> Result<Option<Remote>> {
-    let Some(b) = r.read_secret_opt("remote")? else { return Ok(None) };
+    let Some(b) = r.read_local_opt("remote")? else { return Ok(None) };
     let mut d = Dec::new(&b);
     let server = d.str()?;
     let relay = match d.u8()? {
@@ -60,14 +60,20 @@ thread_local! {
 }
 
 pub const HANDED_OVER_MSG: &str = "the team's host can't be reached right now — your change was passed to teammates' computers and goes in as soon as the host (or enough vote holders) is back; `ehiko sync` shows when";
+pub const PASSED_ON_MSG: &str = "your change went to a teammate's computer, which passes it on so the host doesn't see your address; `ehiko sync` shows when it arrives";
+static HAND_MSG: std::sync::Mutex<&'static str> = std::sync::Mutex::new(HANDED_OVER_MSG);
+
+fn hand_msg() -> &'static str {
+    *HAND_MSG.lock().unwrap()
+}
 
 pub fn load_peers(r: &Repo) -> Vec<(String, [u8; 32])> {
-    r.read_secret_opt("peers").ok().flatten().map(|b| String::from_utf8_lossy(&b).lines().filter_map(crate::mesh::parse_peer).collect()).unwrap_or_default()
+    r.read_local_opt("peers").ok().flatten().map(|b| String::from_utf8_lossy(&b).lines().filter_map(crate::mesh::parse_peer).collect()).unwrap_or_default()
 }
 
 fn save_peers(r: &Repo, peers: &[(String, [u8; 32])]) {
     let text: String = peers.iter().map(|(a, k)| crate::mesh::format_peer(a, k) + "\n").collect();
-    let _ = r.write_secret("peers", text.as_bytes());
+    let _ = r.write_local("peers", text.as_bytes());
 }
 
 fn unreachable(e: &crate::util::Error) -> bool {
@@ -127,7 +133,7 @@ pub fn save_remote(r: &Repo, rem: &Remote) -> Result<()> {
             e.u8(0);
         }
     }
-    r.write_secret("remote", &e.finish())
+    r.write_local("remote", &e.finish())
 }
 
 fn pins_path() -> PathBuf {
@@ -194,7 +200,7 @@ pub fn login(server: &str, account: &str, password: &[u8]) -> Result<Identity> {
 pub fn recover(server: &str, account: &str, seed_hex: &str, password: &[u8]) -> Result<Identity> {
     let (pk, _) = server_key(server)?;
     let ep = Endpoint { server: server.into(), relay: None, server_pub: pk };
-    let seed = unhex32(&crate::guide::normalize_recovery(seed_hex)).ok_or_else(|| err!("a recovery code is 64 hex characters (dashes are fine)"))?;
+    let seed = crate::words::decode(seed_hex)?;
     let id = Identity::from_seed(account, &seed);
     let (b, blinded) = oprf::blind(account, password);
     let sig = id.sign(&[b"ehiko recover".as_slice(), account.as_bytes(), &blinded].concat());
@@ -260,7 +266,33 @@ pub fn load_block(r: &Repo, h: u64) -> Result<Block> {
 fn store_block(r: &Repo, b: &Block) -> Result<()> {
     fs::create_dir_all(chain_dir(r))?;
     fs::write(chain_dir(r).join(format!("{:012}", b.height)), b.encode())?;
+    if b.entries.iter().any(|e| crate::chain::is_withheld(e)) {
+        let marker = chain_dir(r).join("withheld");
+        let first = fs::read_to_string(&marker).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(u64::MAX);
+        if b.height < first {
+            fs::write(&marker, b.height.to_string())?;
+        }
+    }
     Ok(())
+}
+
+fn refresh_withheld(r: &Repo, ep: &Endpoint) -> Result<bool> {
+    let marker = chain_dir(r).join("withheld");
+    let Some(first) = fs::read_to_string(&marker).ok().and_then(|s| s.trim().parse::<u64>().ok()) else { return Ok(false) };
+    let Resp::Blocks(bs) = ep.call(&Req::Blocks { from: first, max: 1 }, false)? else { return Ok(false) };
+    let Some(raw) = bs.first() else { return Ok(false) };
+    if Block::decode(raw)?.entries.iter().any(|e| crate::chain::is_withheld(e)) {
+        return Ok(false);
+    }
+    let dir = chain_dir(r);
+    let mut h = first;
+    while dir.join(format!("{h:012}")).exists() {
+        fs::remove_file(dir.join(format!("{h:012}")))?;
+        h += 1;
+    }
+    let _ = fs::remove_file(&marker);
+    let _ = fs::remove_file(r.dot.join("checkpoint"));
+    Ok(true)
 }
 
 fn fetch_all(ep: &Endpoint, mut from: u64, prev: &Hash, host: Option<[u8; 32]>) -> Result<(Vec<Block>, [u8; 32])> {
@@ -305,7 +337,7 @@ fn now_secs() -> u64 {
 pub fn maybe_failover(r: &mut Repo, rem: &Remote) -> Result<Option<String>> {
     let Some(since) = fs::read_to_string(host_down_path(r)).ok().and_then(|s| s.trim().parse::<u64>().ok()) else { return Ok(None) };
     let v = replay(r)?;
-    if v.org.backup_hosts.is_empty() || now_secs().saturating_sub(since) < v.org.backup_after_secs as u64 {
+    if v.org.hostless() || v.org.backup_hosts.is_empty() || now_secs().saturating_sub(since) < v.org.backup_after_secs as u64 {
         return Ok(None);
     }
     let me = r.id.point();
@@ -394,7 +426,7 @@ fn fetch_from(r: &mut Repo, rem: &Remote) -> Result<usize> {
     let host = if h == 0 { None } else { Some(replay(r)?.org.host) };
     let ep = rem.endpoint();
     let (blocks, last_host) = fetch_all(&ep, h, &prev, host)?;
-    if h == 0 && !blocks.is_empty() && last_host != ep.server_pub {
+    if h == 0 && !trusted_source(&blocks, &last_host, &ep.server_pub) {
         bail!("this server's history doesn't lead to the host key you were given — check the invite");
     }
     for b in &blocks {
@@ -424,6 +456,8 @@ pub struct CommentRec {
     pub thread: Id,
     pub pseudonym: [u8; 32],
     pub text: String,
+    pub at: Option<(Id, String, u32)>,
+    pub resolved: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -445,30 +479,93 @@ pub struct AnonRec {
     pub audit: (Point, Point),
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct PartChain {
-    pub total: u32,
-    pub have: u32,
-    pub data: Vec<u8>,
-    pub last: u64,
-}
 
-#[derive(Clone, Debug)]
-pub struct Orphan {
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IssueComment {
     pub height: u64,
-    pub eid: Hash,
-    pub epoch: u64,
-    pub index: u32,
-    pub total: u32,
-    pub next: Hash,
-    pub data: Vec<u8>,
+    pub author: Option<String>,
+    pub text: String,
 }
 
-pub const MAX_PARTS: u32 = 16384;
-const MAX_OPEN_PARTS: usize = 256;
-const MAX_ORPHANS: usize = 256;
-const PART_TTL: u64 = 1000;
-const ORPHAN_TTL: u64 = 3;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Issue {
+    pub id: [u8; 16],
+    pub n: u32,
+    pub height: u64,
+    pub title: String,
+    pub body: String,
+    pub author: Option<String>,
+    pub open: bool,
+    pub labels: BTreeSet<String>,
+    pub assignees: BTreeSet<String>,
+    pub links: Vec<Id>,
+    pub comments: Vec<IssueComment>,
+    pub log: Vec<(u64, String)>,
+}
+
+fn messages_since(r: &Repo, tip: Id, stop: Option<Id>) -> String {
+    let mut out = String::new();
+    let mut stack = vec![tip];
+    let mut seen = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if Some(id) == stop || !seen.insert(id) || seen.len() > 200 {
+            continue;
+        }
+        let Ok(v) = r.version(&id) else { continue };
+        out.push_str(&v.title);
+        out.push('\n');
+        out.push_str(&v.description);
+        out.push('\n');
+        stack.extend(v.parents.iter().copied());
+    }
+    out
+}
+
+pub fn closing_refs(text: &str) -> Vec<u32> {
+    let low = text.to_lowercase();
+    let mut out = Vec::new();
+    for word in ["closes", "close", "closed", "fixes", "fix", "fixed", "resolves", "resolve", "resolved"] {
+        let mut rest = low.as_str();
+        while let Some(i) = rest.find(word) {
+            let before = rest[..i].chars().last();
+            rest = &rest[i + word.len()..];
+            if before.is_some_and(|c| c.is_alphanumeric()) {
+                continue;
+            }
+            let t = rest.trim_start_matches([' ', ':']);
+            if let Some(num) = t.strip_prefix('#') {
+                let digits: String = num.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(n) = digits.parse::<u32>() {
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CheckRec {
+    pub tag: [u8; 32],
+    pub ok: bool,
+    pub summary: String,
+    pub height: u64,
+}
+
+pub fn check_counts(v: &View, version: &Id) -> Vec<(String, usize, usize, String)> {
+    v.checks
+        .iter()
+        .filter(|((ver, _), _)| ver == version)
+        .map(|((_, name), list)| {
+            let pass = list.iter().filter(|c| c.ok).count();
+            let last = list.iter().max_by_key(|c| c.height).map(|c| c.summary.clone()).unwrap_or_default();
+            (name.clone(), pass, list.len() - pass, last)
+        })
+        .collect()
+}
 
 #[derive(Default)]
 pub struct View {
@@ -485,11 +582,6 @@ pub struct View {
     pub likes: HashMap<Id, BTreeSet<[u8; 32]>>,
     pub known_versions: HashSet<Id>,
     pub known_objects: HashSet<Id>,
-    pub granted: HashMap<[u8; 32], u32>,
-    pub last_rotation_height: u64,
-    pub max_key_epoch: Option<u32>,
-    pub any_grant: bool,
-    pub hybrid: HashMap<[u8; 32], u32>,
     pub anon: HashMap<Hash, AnonRec>,
     pub unmasks: Vec<UnmaskRec>,
     pub partials: HashMap<Hash, BTreeMap<u32, Point>>,
@@ -498,63 +590,8 @@ pub struct View {
     pub events: Vec<(u64, String)>,
     pub invalid: Vec<(u64, String)>,
     pub token_key: [u8; 32],
-    pub parts: BTreeMap<Hash, PartChain>,
-    pub orphans: BTreeMap<Hash, Orphan>,
-}
-
-fn add_part(v: &mut View, o: Orphan, done: &mut Vec<(Hash, u64, Vec<u8>)>) {
-    if o.total == 0 || o.index >= o.total || o.total > MAX_PARTS {
-        return;
-    }
-    let end = o.next == [0u8; 32];
-    if o.index == 0 {
-        if o.total == 1 {
-            if end {
-                done.push((o.eid, o.epoch, o.data));
-            }
-            return;
-        }
-        if end || v.parts.contains_key(&o.next) {
-            return;
-        }
-        if v.parts.len() >= MAX_OPEN_PARTS {
-            if let Some(k) = v.parts.iter().min_by_key(|(_, c)| c.last).map(|(k, _)| *k) {
-                v.parts.remove(&k);
-            }
-        }
-        v.parts.insert(o.next, PartChain { total: o.total, have: 1, data: o.data, last: o.height });
-        return;
-    }
-    let me = crate::actions::part_hash(o.index, o.total, &o.next, &o.data);
-    let Some(mut c) = v.parts.remove(&me) else {
-        if v.orphans.len() < MAX_ORPHANS {
-            v.orphans.insert(me, o);
-        }
-        return;
-    };
-    if c.total != o.total || c.have != o.index {
-        return;
-    }
-    c.data.extend_from_slice(&o.data);
-    c.have += 1;
-    c.last = o.height;
-    if c.have == c.total {
-        if end {
-            done.push((o.eid, o.epoch, c.data));
-        }
-    } else if !end && !v.parts.contains_key(&o.next) {
-        v.parts.insert(o.next, c);
-    }
-}
-
-fn link_orphans(v: &mut View, h: u64, done: &mut Vec<(Hash, u64, Vec<u8>)>) {
-    while let Some(k) = v.orphans.keys().find(|k| v.parts.contains_key(*k)).copied() {
-        if let Some(o) = v.orphans.remove(&k) {
-            add_part(v, o, done);
-        }
-    }
-    v.parts.retain(|_, c| h.saturating_sub(c.last) <= PART_TTL);
-    v.orphans.retain(|_, o| h.saturating_sub(o.height) <= ORPHAN_TTL);
+    pub issues: Vec<Issue>,
+    pub checks: BTreeMap<(Id, String), Vec<CheckRec>>,
 }
 
 fn take_action(r: &mut Repo, v: &mut View, pre: &OrgState, h: u64, eid: Hash, epoch: u64, action: &Action) {
@@ -643,9 +680,22 @@ impl View {
                 }
                 let ok = ev.founding || ev.requirements.approvals.iter().all(|(g, need)| ev.counts.get(g).copied().unwrap_or(0) >= *need as usize);
                 if ok {
+                    let old_main = self.main;
                     self.main = Some(p.version);
                     self.merged.push((height, p.version));
                     let title = r.version(&p.version).map(|v| v.title).unwrap_or_default();
+                    for n in closing_refs(&messages_since(r, p.version, old_main)) {
+                        if let Some(is) = self.issues.iter_mut().find(|i| i.n == n) {
+                            if !is.links.contains(&p.version) {
+                                is.links.push(p.version);
+                            }
+                            if is.open {
+                                is.open = false;
+                                is.log.push((height, format!("closed when \"{title}\" reached main")));
+                                self.events.push((height, format!("issue #{n} closed by \"{title}\"")));
+                            }
+                        }
+                    }
                     self.events.push((height, format!("main → {} \"{}\"{}", vshort(&p.version), title, if ev.founding { " (founding import)" } else { "" })));
                     drop_idx.push(i);
                     advanced = true;
@@ -677,25 +727,8 @@ impl View {
     }
 }
 
-fn merge_chain_keys(r: &mut Repo, chain_keys: &BTreeMap<u32, [u8; 32]>, chunker: Option<[u8; 32]>) {
-    if chain_keys.is_empty() {
-        return;
-    }
-    let mut merged = Keyring { chunker_secret: chunker.unwrap_or(r.store.keys.chunker_secret), epochs: vec![] };
-    for (e, m) in chain_keys {
-        merged.epochs.push(crate::store::objects::KeyEpoch { epoch: *e, master: *m });
-    }
-    for e in &r.store.keys.epochs {
-        if !chain_keys.contains_key(&e.epoch) {
-            merged.epochs.push(e.clone());
-        }
-    }
-    merged.epochs.sort_by_key(|e| e.epoch);
-    r.store.keys = merged;
-}
-
 fn load_checkpoint(r: &Repo, top: u64) -> Option<crate::checkpoint::Checkpoint> {
-    let b = r.read_secret_opt("checkpoint").ok()??;
+    let b = r.read_local_opt("checkpoint").ok()??;
     let c = crate::checkpoint::decode(&b).ok()?;
     if c.height > top || load_block(r, c.height).ok()?.hash() != c.block_hash {
         return None;
@@ -712,16 +745,19 @@ pub fn replay_from_scratch(r: &mut Repo) -> Result<View> {
 }
 
 fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
-    let my_pub = r.id.public();
-    let my_secret = r.id.secret();
-    let my_dk = r.id.kem_secret();
+    r.store.begin_batch();
+    let v = replay_inner(r, use_checkpoint);
+    r.store.finish_batch()?;
+    v
+}
+
+fn replay_inner(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
     let top = stored_height(r);
     let resumed = if use_checkpoint { load_checkpoint(r, top) } else { None };
-    let (mut v, mut chain_keys, mut chunker, start) = match resumed {
-        Some(c) => (c.view, c.chain_keys, c.chunker, c.height),
-        None => (View::default(), BTreeMap::new(), None, 0),
+    let (mut v, start) = match resumed {
+        Some(c) => (c.view, c.height),
+        None => (View::default(), 0),
     };
-    merge_chain_keys(r, &chain_keys, chunker);
     let _ = std::fs::remove_file(r.dot.join("vcache"));
     for h in start + 1..=top {
         let b = load_block(r, h)?;
@@ -745,6 +781,9 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
         let mut valid = Vec::new();
         let mut decoded = Vec::new();
         for raw in &b.entries {
+            if crate::chain::is_withheld(raw) {
+                continue;
+            }
             let eid = entry_id(raw);
             let Ok(e) = Entry::decode(raw) else {
                 v.invalid.push((h, "undecodable entry".into()));
@@ -754,47 +793,12 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
                 v.invalid.push((h, format!("entry {} rejected: {err}", &hex(&eid)[..8])));
                 continue;
             }
-            if let Entry::Register { account, pubkey } | Entry::Genesis { account, pubkey, .. } = &e {
+            if let Entry::Register { account, pubkey } | Entry::Genesis { account, pubkey, .. } | Entry::Join { account, pubkey, .. } = &e {
                 v.accounts_ever.insert(*pubkey, account.clone());
             }
             valid.push(e.clone());
             decoded.push((eid, e));
         }
-        let mut new_keys = false;
-        for (_, e) in &decoded {
-            if let Entry::Signed(SignedEntry { body: SignedBody::KeyGrant { key_epoch, rotation, wraps }, .. }) = e {
-                if !v.any_grant || *rotation {
-                    v.last_rotation_height = h;
-                }
-                v.any_grant = true;
-                v.max_key_epoch = Some(v.max_key_epoch.map_or(*key_epoch, |m| m.max(*key_epoch)));
-                for (pk, w) in wraps {
-                    let g = v.granted.entry(*pk).or_insert(0);
-                    *g = (*g).max(*key_epoch);
-                    if seal::is_hybrid(w) {
-                        let hg = v.hybrid.entry(*pk).or_insert(0);
-                        *hg = (*hg).max(*key_epoch);
-                    }
-                    if *pk == my_pub {
-                        if let Ok(kb) = seal::open_any(&my_secret, &my_dk, b"ehiko keygrant", w) {
-                            if let Ok(k) = Keyring::decode(&kb) {
-                                chunker.get_or_insert(k.chunker_secret);
-                                for e in &k.epochs {
-                                    if !chain_keys.contains_key(&e.epoch) {
-                                        chain_keys.insert(e.epoch, e.master);
-                                        new_keys = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if new_keys {
-            merge_chain_keys(r, &chain_keys, chunker);
-        }
-        let mut done = Vec::new();
         for (eid, e) in decoded {
             let anon = match &e {
                 Entry::Anon(a) => Some((a.epoch, a.payload.clone())),
@@ -804,28 +808,18 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
             match e {
                 Entry::Anon(_) | Entry::AnonRing(_) => {
                     let (a_epoch, a_payload) = anon.unwrap();
-                    let action = match open_payload(&r.store.keys, &a_payload) {
+                    let action = match Action::decode(&a_payload) {
                         Ok(x) => x,
                         Err(_) => continue,
                     };
-                    if let Body::Part { index, total, next, data } = action.body {
-                        add_part(&mut v, Orphan { height: h, eid, epoch: a_epoch, index, total, next, data }, &mut done);
-                        continue;
-                    }
                     take_action(r, &mut v, &pre, h, eid, a_epoch, &action);
                 }
                 Entry::Genesis { account, .. } => v.events.push((h, format!("{account} founded the organisation"))),
                 Entry::Register { account, .. } => v.events.push((h, format!("{account} registered and is waiting to be added"))),
+                Entry::Join { account, .. } => v.events.push((h, format!("{account} asked to join and is waiting to be added"))),
                 Entry::Gov(g) => v.events.push((h, format!("vote: {}", g.op.describe()))),
-                Entry::Signed(s) => apply_signed(r, &mut v, &pre, h, eid, &s),
+                Entry::Signed(s) => apply_signed(&mut v, &pre, h, eid, &s),
                 Entry::Delegate(dl) => v.events.push((h, format!("a vote was delegated to {}", dl.to))),
-            }
-        }
-        link_orphans(&mut v, h, &mut done);
-        for (eid, epoch, raw) in done {
-            match Action::decode(&raw) {
-                Ok(a) if !matches!(a.body, Body::Null | Body::Part { .. }) => take_action(r, &mut v, &pre, h, eid, epoch, &a),
-                _ => v.invalid.push((h, format!("pieces ending in {} don't form an action", &hex(&eid)[..8]))),
             }
         }
         let before_epoch = v.org.epoch;
@@ -844,14 +838,14 @@ fn replay_with(r: &mut Repo, use_checkpoint: bool) -> Result<View> {
         }
         v.height = h;
     }
+    r.store.finish_batch()?;
     if top > start || !use_checkpoint {
         if let Ok(b) = load_block(r, top) {
-            let c = crate::checkpoint::Checkpoint { height: top, block_hash: b.hash(), view: v, chain_keys, chunker };
-            r.write_secret("checkpoint", &crate::checkpoint::encode(&c))?;
+            let c = crate::checkpoint::Checkpoint { height: top, block_hash: b.hash(), view: v };
+            r.write_local("checkpoint", &crate::checkpoint::encode(&c))?;
             v = c.view;
         }
     }
-    r.save_keyring()?;
     r.save_versions()?;
     note_validators(&v.org);
     Ok(v)
@@ -874,11 +868,13 @@ fn new_versions(r: &Repo, start: &Id, known: &HashSet<Id>) -> Result<Vec<Id>> {
 fn apply_action(r: &mut Repo, v: &mut View, h: u64, eid: Hash, a: &Action) -> Result<()> {
     let proof = a.proof.as_ref();
     let kind = match &a.body {
-        Body::Null | Body::Part { .. } => return Ok(()),
         Body::Send { .. } => "send",
         Body::Approve { .. } => "approve",
-        Body::Comment { .. } => "comment",
+        Body::Comment { .. } | Body::LineComment { .. } => "comment",
+        Body::Resolve { .. } => "resolve",
+        Body::Check { .. } => "check",
         Body::Like { .. } => "like",
+        Body::Issue { .. } => "issue",
     };
     let p = proof.ok_or_else(|| err!("missing proof"))?;
     if let Some(audit) = p.audit {
@@ -950,46 +946,180 @@ fn apply_action(r: &mut Repo, v: &mut View, h: u64, eid: Hash, a: &Action) -> Re
             v.events.push((h, format!("approval for {} from a member of {group}", vshort(version))));
         }
         Body::Comment { thread, text } => {
-            v.comments.push(CommentRec { height: h, entry: eid, thread: *thread, pseudonym: p.tag_id(0), text: text.clone() });
+            v.comments.push(CommentRec { height: h, entry: eid, thread: *thread, pseudonym: p.tag_id(0), text: text.clone(), at: None, resolved: false });
             v.events.push((h, format!("comment on {}", cshort(thread))));
+        }
+        Body::LineComment { thread, version, path, line, text } => {
+            if text.trim().is_empty() || text.len() > 64 * 1024 || path.is_empty() || path.len() > 4096 || path.starts_with('/') || path.split('/').any(|x| x == "..") || *line == 0 {
+                bail!("a line comment needs text, a file inside the project and a line number");
+            }
+            v.comments.push(CommentRec { height: h, entry: eid, thread: *thread, pseudonym: p.tag_id(0), text: text.clone(), at: Some((*version, path.clone(), *line)), resolved: false });
+            v.events.push((h, format!("comment on {} at {path}:{line}", cshort(thread))));
+        }
+        Body::Check { version, name, ok, summary } => {
+            if !label_ok(name) || summary.len() > 8 * 1024 {
+                bail!("a check has a short name and a summary under 8 KB");
+            }
+            let list = v.checks.entry((*version, name.clone())).or_default();
+            let tag = p.tag_id(0);
+            if list.iter().any(|c| c.tag == tag) {
+                bail!("this member already reported {name} for this version");
+            }
+            list.push(CheckRec { tag, ok: *ok, summary: summary.clone(), height: h });
+            v.events.push((h, format!("check {name} {} for {}", if *ok { "passed" } else { "failed" }, vshort(version))));
+        }
+        Body::Resolve { thread, comment, reopen } => {
+            let c = v.comments.iter_mut().find(|c| c.entry == *comment && c.thread == *thread).ok_or_else(|| err!("no such comment in this thread"))?;
+            if c.resolved != *reopen {
+                bail!("that comment is already {}", if *reopen { "open" } else { "resolved" });
+            }
+            c.resolved = !reopen;
+            v.events.push((h, format!("comment [c:{}] {}", &hex(comment)[..8], if *reopen { "reopened" } else { "resolved" })));
         }
         Body::Like { target } => {
             if !v.likes.entry(*target).or_default().insert(p.tag_id(0)) {
                 bail!("duplicate like");
             }
         }
-        Body::Null | Body::Part { .. } => {}
+        Body::Issue { nonce, issue, op, text, extra, by } => apply_issue(v, h, nonce, issue, *op, text, extra, by)?,
     }
     Ok(())
 }
 
-fn apply_signed(r: &Repo, v: &mut View, pre: &OrgState, h: u64, eid: Hash, s: &SignedEntry) {
+fn label_ok(l: &str) -> bool {
+    !l.is_empty() && l.len() <= 30 && l.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+}
+
+fn list_of(s: &str) -> Vec<String> {
+    s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_issue(v: &mut View, h: u64, nonce: &[u8; 16], issue: &[u8; 16], op: u8, text: &str, extra: &str, by: &Option<(String, [u8; 32], [u8; 64])>) -> Result<()> {
+    use crate::actions::issue_op::*;
+    let author = match by {
+        Some((a, k, s)) => {
+            let known = v.org.members.get(a).is_some_and(|m| m.pubkey == *k);
+            if !known || !crate::crypto::ed25519::verify(k, &crate::actions::issue_message(nonce, issue, op, text, extra), s) {
+                bail!("the name on this issue update doesn't match its signature");
+            }
+            Some(a.clone())
+        }
+        None => None,
+    };
+    let who = author.clone().unwrap_or_else(|| "someone".into());
+    if text.len() > 64 * 1024 || extra.len() > 64 * 1024 {
+        bail!("issue text too long");
+    }
+    if op == OPEN {
+        if v.issues.iter().any(|i| i.id == *issue) {
+            bail!("duplicate issue");
+        }
+        let title = text.trim();
+        if title.is_empty() || title.chars().count() > 200 {
+            bail!("an issue title is 1 to 200 characters");
+        }
+        let n = v.issues.len() as u32 + 1;
+        v.issues.push(Issue { id: *issue, n, height: h, title: title.to_string(), body: extra.to_string(), author, open: true, log: vec![(h, format!("{who} opened it"))], ..Default::default() });
+        v.events.push((h, format!("issue #{n} opened: {title}")));
+        return Ok(());
+    }
+    let members: Vec<String> = v.org.members.keys().cloned().collect();
+    let is = v.issues.iter_mut().find(|i| i.id == *issue).ok_or_else(|| err!("unknown issue"))?;
+    let n = is.n;
+    match op {
+        COMMENT => {
+            if text.trim().is_empty() {
+                bail!("empty comment");
+            }
+            is.comments.push(IssueComment { height: h, author, text: text.to_string() });
+        }
+        CLOSE | REOPEN => {
+            let open = op == REOPEN;
+            if is.open == open {
+                bail!("issue #{n} is already {}", if open { "open" } else { "closed" });
+            }
+            is.open = open;
+            is.log.push((h, format!("{who} {} it", if open { "reopened" } else { "closed" })));
+            v.events.push((h, format!("issue #{n} {}", if open { "reopened" } else { "closed" })));
+        }
+        LABEL | UNLABEL => {
+            let ls = list_of(extra);
+            if ls.is_empty() || ls.iter().any(|l| !label_ok(l)) {
+                bail!("labels use letters, digits, spaces, - _ and .");
+            }
+            if op == LABEL && is.labels.iter().chain(ls.iter()).collect::<BTreeSet<_>>().len() > 20 {
+                bail!("an issue has at most 20 labels");
+            }
+            for l in &ls {
+                if op == LABEL {
+                    is.labels.insert(l.clone());
+                } else {
+                    is.labels.remove(l);
+                }
+            }
+            is.log.push((h, format!("{who} {} {}", if op == LABEL { "labeled it" } else { "removed the label" }, ls.join(", "))));
+        }
+        ASSIGN | UNASSIGN => {
+            let ns = list_of(extra);
+            if ns.is_empty() {
+                bail!("no names");
+            }
+            if op == ASSIGN {
+                if let Some(x) = ns.iter().find(|x| !members.contains(x)) {
+                    bail!("{x} isn't a member");
+                }
+            }
+            for x in &ns {
+                if op == ASSIGN {
+                    is.assignees.insert(x.clone());
+                } else {
+                    is.assignees.remove(x);
+                }
+            }
+            is.log.push((h, format!("{who} {} {}", if op == ASSIGN { "assigned" } else { "unassigned" }, ns.join(", "))));
+        }
+        LINK => {
+            let id = unhex32(extra).ok_or_else(|| err!("bad version id"))?;
+            if !is.links.contains(&id) {
+                is.links.push(id);
+            }
+            is.log.push((h, format!("{who} linked proposal {}", vshort(&id))));
+        }
+        EDIT => {
+            let title = text.trim();
+            if title.is_empty() || title.chars().count() > 200 {
+                bail!("an issue title is 1 to 200 characters");
+            }
+            is.title = title.to_string();
+            is.body = extra.to_string();
+            is.log.push((h, format!("{who} edited it")));
+        }
+        _ => bail!("unknown issue change"),
+    }
+    Ok(())
+}
+
+fn apply_signed(v: &mut View, pre: &OrgState, h: u64, eid: Hash, s: &SignedEntry) {
     let who = pre.account_of(&s.signer).unwrap_or("?").to_string();
     match &s.body {
-        SignedBody::KeyGrant { rotation, wraps, key_epoch } => {
-            v.events.push((h, format!("{who} {} team keys (epoch {key_epoch}) for {} member{}", if *rotation { "rotated" } else { "shared" }, wraps.len(), if wraps.len() == 1 { "" } else { "s" })));
-        }
         SignedBody::DkgDeal { round, .. } => v.events.push((h, format!("auditor {who} joined key setup for audit round {round}"))),
         SignedBody::ValidatorAddress { address, .. } => v.events.push((h, format!("{who} runs a validator at {address}"))),
         SignedBody::KemKey { .. } => {
             let name = pre.pending.iter().find(|(_, k)| **k == s.signer).map(|(a, _)| a.clone()).unwrap_or(who);
             v.events.push((h, format!("{name} published a quantum-resistant key")));
         }
-        SignedBody::UnmaskRequest { sealed } => {
-            let opened = crate::actions::open_team(&r.store.keys, b"ehiko unmask request", sealed).ok().and_then(|b| {
-                let mut d = Dec::new(&b);
-                Some((d.arr32().ok()?, d.str().ok()?))
-            });
-            let (target, reason, readable) = match opened {
-                Some((t, why)) => (t, why, true),
-                None => ([0u8; 32], "(sealed with a team key you don't hold)".to_string(), false),
+        SignedBody::UnmaskRequest { details } => {
+            let opened = {
+                let mut d = Dec::new(details);
+                d.arr32().ok().zip(d.str().ok())
+            };
+            let Some((target, reason)) = opened else {
+                v.invalid.push((h, format!("auditor {who} posted an unreadable unmask request")));
+                return;
             };
             v.unmasks.push(UnmaskRec { id: eid, target, reason: reason.clone(), requester: who.clone(), height: h, approvals: vec![], result: None });
-            if readable {
-                v.events.push((h, format!("UNMASK REQUESTED by auditor {who} for entry {}: {reason}", &hex(&target)[..8])));
-            } else {
-                v.events.push((h, format!("UNMASK REQUESTED by auditor {who} (details sealed)")));
-            }
+            v.events.push((h, format!("UNMASK REQUESTED by auditor {who} for entry {}: {reason}", &hex(&target)[..8])));
         }
         SignedBody::PartialDecrypt { request, index, d, proof } => {
             let Some(u) = v.unmasks.iter_mut().find(|u| u.id == *request) else { return };
@@ -1029,28 +1159,6 @@ pub fn remote_branch(r: &Repo, name: &str) -> Result<Option<Id>> {
     Ok(if name == "main" { v.main } else { v.branches.get(name).copied() })
 }
 
-fn cover_lock(r: &Repo) -> PathBuf {
-    r.dot.join("cover.lock")
-}
-
-fn open_lock(r: &Repo) -> std::io::Result<fs::File> {
-    fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(cover_lock(r))
-}
-
-pub fn cover_active(r: &Repo) -> bool {
-    if !cover_lock(r).exists() {
-        return false;
-    }
-    match open_lock(r) {
-        Ok(f) => matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)),
-        Err(_) => false,
-    }
-}
-
-fn outbox(r: &Repo) -> PathBuf {
-    r.dot.join("outbox")
-}
-
 pub enum Submitted {
     Included(u64),
     Queued,
@@ -1062,7 +1170,10 @@ thread_local! {
     static CONFIRM_VIA: std::cell::RefCell<Option<Endpoint>> = const { std::cell::RefCell::new(None) };
 }
 
+static HOSTED_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn note_validators(org: &OrgState) {
+    HOSTED_ONLY.store(!org.in_consensus() && org.validators.is_empty() && !org.hostless(), std::sync::atomic::Ordering::SeqCst);
     let eps: Vec<Endpoint> = if org.in_consensus() {
         org.validators.values().map(|(addr, key)| Endpoint { server: addr.clone(), relay: None, server_pub: *key }).collect()
     } else {
@@ -1095,9 +1206,58 @@ fn submit_to_validators(entry: &[u8]) -> Option<(u64, Endpoint)> {
     handles.into_iter().filter_map(|h| h.join().ok().flatten()).next()
 }
 
+fn hand_to_teammate(entry: &[u8]) -> bool {
+    let validators: Vec<[u8; 32]> = VALIDATOR_EPS.lock().unwrap().iter().map(|e| e.server_pub).collect();
+    if validators.is_empty() && !HOSTED_ONLY.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let peers: Vec<(String, [u8; 32])> = FALLBACK.lock().unwrap().iter().filter(|(_, k)| !validators.contains(k)).cloned().collect();
+    let mut order: Vec<usize> = (0..peers.len()).collect();
+    crate::crypto::rng::shuffle(&mut order);
+    for i in order {
+        let (a, k) = &peers[i];
+        if crate::mesh::hand_over(a, k, entry).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+fn appears(ep: &Endpoint, mut from: u64, entry: &[u8], wait: Duration) -> Option<u64> {
+    let start = Instant::now();
+    while start.elapsed() < wait {
+        if let Ok(Resp::Blocks(bs)) = ep.call(&Req::Blocks { from, max: 50 }, true) {
+            for raw in &bs {
+                let b = Block::decode(raw).ok()?;
+                if b.entries.iter().any(|e| e == entry) {
+                    return Some(b.height);
+                }
+                from = b.height + 1;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    None
+}
+
 fn submit_raw(ep: &Endpoint, entry: Vec<u8>) -> Result<u64> {
     HANDED_OVER.with(|h| h.set(false));
     CONFIRM_VIA.with(|c| *c.borrow_mut() = None);
+    if crate::config::get_or_default("hide-sender") == "on" {
+        let before = match ep.call(&Req::Head, true) {
+            Ok(Resp::Head { height, .. }) => Some(height),
+            _ => None,
+        };
+        if hand_to_teammate(&entry) {
+            if let Some(h) = before.and_then(|b| appears(ep, b + 1, &entry, Duration::from_secs(20))) {
+                return Ok(h);
+            }
+            *HAND_MSG.lock().unwrap() = if before.is_some() { PASSED_ON_MSG } else { HANDED_OVER_MSG };
+            HANDED_OVER.with(|h| h.set(true));
+            return Ok(0);
+        }
+    }
+    *HAND_MSG.lock().unwrap() = HANDED_OVER_MSG;
     if ep.relay.is_none() {
         if let Some((height, via)) = submit_to_validators(&entry) {
             CONFIRM_VIA.with(|c| *c.borrow_mut() = Some(via));
@@ -1134,25 +1294,14 @@ pub fn handed_over() -> bool {
 
 static LAST_HANDED_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-static DIRECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static COVER_NOTE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-pub fn set_direct(on: bool) {
-    DIRECT.store(on, std::sync::atomic::Ordering::SeqCst);
-}
-
-fn queue_for_cover(r: &Repo) -> bool {
-    !DIRECT.load(std::sync::atomic::Ordering::SeqCst) && cover_active(r)
-}
 
 pub fn queued_note(default: &str) -> String {
     if LAST_HANDED_OVER.swap(false, std::sync::atomic::Ordering::SeqCst) {
-        return HANDED_OVER_MSG.to_string();
+        return hand_msg().to_string();
     }
-    COVER_NOTE.lock().unwrap().take().unwrap_or_else(|| default.to_string())
+    default.to_string()
 }
 
-pub const DEFAULT_COVER_SECS: u64 = 300;
 
 pub fn parse_every(s: &str) -> Result<u64> {
     let s = s.trim();
@@ -1168,33 +1317,6 @@ pub fn parse_every(s: &str) -> Result<u64> {
         bail!("--every must be at least 1s");
     }
     Ok(secs)
-}
-
-fn describe_secs(secs: u64) -> String {
-    let unit = |n: u64, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-    if secs % 3600 == 0 {
-        unit(secs / 3600, "hour")
-    } else if secs % 60 == 0 {
-        unit(secs / 60, "minute")
-    } else {
-        unit(secs, "second")
-    }
-}
-
-fn cover_every(r: &Repo) -> u64 {
-    fs::read_to_string(r.dot.join("cover.every")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(DEFAULT_COVER_SECS)
-}
-
-fn cover_note(r: &Repo, pieces: usize) -> String {
-    let every = cover_every(r);
-    if pieces <= 1 {
-        return format!("queued; it goes out with the next cover message (one every {})", describe_secs(every));
-    }
-    let mut note = format!("queued; it goes out in {pieces} equal pieces, one with each cover message, so it takes about {}", describe_secs(every * pieces as u64));
-    if pieces > 12 {
-        note.push_str(". To send it right away, run the command again with --now. The host then sees when you sent it and roughly how big it is");
-    }
-    note
 }
 
 fn wait_height(ep: &Endpoint, h: u64) -> Result<()> {
@@ -1214,7 +1336,7 @@ fn wait_height(ep: &Endpoint, h: u64) -> Result<()> {
 
 fn confirm_included(host_ep: &Endpoint, h: u64, entry: &[u8]) -> Result<()> {
     if HANDED_OVER.with(|x| x.get()) {
-        bail!("{HANDED_OVER_MSG}");
+        bail!("{}", hand_msg());
     }
     let via = CONFIRM_VIA.with(|c| c.borrow_mut().take());
     if let Some(vep) = via {
@@ -1320,7 +1442,7 @@ fn submit_ring(r: &Repo, rem: &Remote, v: &View, payload: Vec<u8>) -> Result<(u6
 }
 
 fn load_wallet(r: &Repo) -> Vec<Token> {
-    let Ok(Some(b)) = r.read_secret_opt("tokens") else { return Vec::new() };
+    let Ok(Some(b)) = r.read_local_opt("tokens") else { return Vec::new() };
     let mut d = Dec::new(&b);
     let mut out = Vec::new();
     let Ok(n) = d.u32() else { return out };
@@ -1337,7 +1459,7 @@ fn save_wallet(r: &Repo, w: &[Token]) -> Result<()> {
     for t in w {
         e.u64(t.epoch).u64(t.window).raw(&t.t).raw(&t.n);
     }
-    r.write_secret("tokens", &e.finish())
+    r.write_local("tokens", &e.finish())
 }
 
 pub fn fetch_tokens(r: &Repo, ep: &Endpoint, v: &View, window: u64) -> Result<Vec<Token>> {
@@ -1380,7 +1502,7 @@ fn submit_anon(r: &Repo, rem: &Remote, v: &View, action: &Action) -> Result<(u64
     if !everyone.iter().any(|p| p.eq(&me)) {
         bail!("you're not a member of this organisation yet");
     }
-    let payload = seal_payload(&r.store.keys, action, everyone.len())?;
+    let payload = action.encode();
     if v.org.in_consensus() {
         return submit_ring(r, rem, v, payload);
     }
@@ -1398,15 +1520,6 @@ fn submit_anon(r: &Repo, rem: &Remote, v: &View, action: &Action) -> Result<(u64
 }
 
 pub fn submit_action(r: &mut Repo, rem: &Remote, v: &View, action: Action) -> Result<Submitted> {
-    if queue_for_cover(r) {
-        fs::create_dir_all(outbox(r))?;
-        let name = format!("{:020}", crate::crypto::rng::below(u64::MAX));
-        r.write_secret(&format!("outbox/{name}"), &action.encode())?;
-        let members = v.org.ring(&[EVERYONE.into()]).len();
-        let pieces = if crate::actions::needs_parts(&action, members) { action.encode().len().div_ceil(crate::actions::part_capacity(members).max(1)) } else { 1 };
-        *COVER_NOTE.lock().unwrap() = Some(cover_note(r, pieces));
-        return Ok(Submitted::Queued);
-    }
     let (h, e) = submit_anon(r, rem, v, &action)?;
     if handed_over() {
         return Ok(Submitted::Queued);
@@ -1416,9 +1529,6 @@ pub fn submit_action(r: &mut Repo, rem: &Remote, v: &View, action: Action) -> Re
 }
 
 fn action_view(r: &mut Repo) -> Result<View> {
-    if queue_for_cover(r) {
-        return replay(r);
-    }
     Ok(update(r)?.0)
 }
 
@@ -1511,25 +1621,17 @@ pub fn vote_host(r: &mut Repo, invite: &str) -> Result<(String, bool)> {
     Ok((addr, false))
 }
 
-pub fn peek_team(addr: &str, key: [u8; 32], me: &[u8; 32]) -> Result<(OrgState, bool)> {
+pub fn peek_team(addr: &str, key: [u8; 32]) -> Result<OrgState> {
     let ep = Endpoint { server: addr.into(), relay: None, server_pub: key };
     let (blocks, last) = fetch_all(&ep, 0, &[0u8; 32], None)?;
-    if !blocks.is_empty() && last != key {
+    if !trusted_source(&blocks, &last, &key) {
         bail!("this host's history doesn't lead to its own key — refusing to trust it");
     }
     let mut org = OrgState::default();
-    let mut granted = false;
     for b in &blocks {
-        for raw in &b.entries {
-            if let Ok(Entry::Signed(SignedEntry { body: SignedBody::KeyGrant { wraps, .. }, .. })) = Entry::decode(raw) {
-                if wraps.iter().any(|(pk, _)| pk == me) {
-                    granted = true;
-                }
-            }
-        }
         org.apply_verified(b);
     }
-    Ok((org, granted))
+    Ok(org)
 }
 
 pub fn set_password(r: &Repo, password: &[u8]) -> Result<()> {
@@ -1544,6 +1646,67 @@ pub struct UpdateReport {
     pub invalid: Vec<(u64, String)>,
     pub duties: Vec<String>,
     pub caught_up: Option<Id>,
+}
+
+pub fn validator_endpoints(org: &OrgState) -> Vec<Endpoint> {
+    org.validators.values().map(|(addr, key)| Endpoint { server: addr.clone(), relay: None, server_pub: *key }).collect()
+}
+
+pub fn follow_validators(r: &mut Repo, v: &View) -> Result<Option<String>> {
+    if !v.org.hostless() {
+        return Ok(None);
+    }
+    let rem = require_remote(r)?;
+    let eps = validator_endpoints(&v.org);
+    if eps.iter().any(|e| e.server_pub == rem.server_pub) && rem.endpoint().call(&Req::Head, false).is_ok() {
+        return Ok(None);
+    }
+    let mut order: Vec<usize> = (0..eps.len()).collect();
+    crate::crypto::rng::shuffle(&mut order);
+    for i in order {
+        let ep = &eps[i];
+        if ep.call(&Req::Head, false).is_ok() {
+            let moved = Remote { server: ep.server.clone(), relay: None, server_pub: ep.server_pub, candidate: None };
+            save_remote(r, &moved)?;
+            let mut t = fs::read_to_string(pins_path()).unwrap_or_default();
+            t = t.lines().filter(|l| !l.starts_with(&format!("{} ", moved.server))).map(|l| format!("{l}\n")).collect();
+            t.push_str(&format!("{} {}\n", moved.server, hex(&moved.server_pub)));
+            let _ = fs::write(pins_path(), t);
+            return Ok(Some(moved.server));
+        }
+    }
+    Ok(None)
+}
+
+fn org_of(blocks: &[Block]) -> OrgState {
+    let mut org = OrgState::default();
+    for b in blocks {
+        org.apply_verified(b);
+    }
+    org
+}
+
+fn trusted_source(blocks: &[Block], last_host: &[u8; 32], key: &[u8; 32]) -> bool {
+    if blocks.is_empty() || last_host == key {
+        return true;
+    }
+    let org = org_of(blocks);
+    org.hostless() && org.validators.values().any(|(_, k)| k == key)
+}
+
+pub fn request_join(addr: &str, key: [u8; 32], id: &Identity) -> Result<()> {
+    let ep = Endpoint { server: addr.into(), relay: None, server_pub: key };
+    let sig = id.sign(&crate::chain::join_message(&id.account, &id.public()));
+    let e = Entry::Join { account: id.account.clone(), pubkey: id.public(), sig }.encode();
+    match ep.call(&Req::Submit { entry: e.clone() }, false)? {
+        Resp::Accepted { .. } => {}
+        other => bail!("unexpected reply {other:?}"),
+    }
+    if let Ok(org) = peek_team(addr, key) {
+        note_validators(&org);
+        let _ = submit_to_validators(&e);
+    }
+    Ok(())
 }
 
 pub fn follow_host(r: &mut Repo, v: &View) -> Result<Option<String>> {
@@ -1564,7 +1727,9 @@ pub fn follow_host(r: &mut Repo, v: &View) -> Result<Option<String>> {
 }
 
 pub fn update(r: &mut Repo) -> Result<(View, UpdateReport)> {
+    let _wait = crate::util::spin("getting your team's latest work");
     let rem = require_remote(r)?;
+    let _ = refresh_withheld(r, &rem.endpoint());
     let start = stored_height(r);
     let fetched = fetch(r, &rem);
     let failover = maybe_failover(r, &rem).unwrap_or(None);
@@ -1583,6 +1748,9 @@ pub fn update(r: &mut Repo) -> Result<(View, UpdateReport)> {
     }
     if let Some(addr) = follow_host(r, &v)? {
         v.events.push((v.height, format!("hosting moved to {addr} — this project now talks to it (set a relay again with `ehiko settings relay ADDR` if you use one)")));
+    }
+    if let Some(addr) = follow_validators(r, &v)? {
+        v.events.push((v.height, format!("the team has no host, so this project now gets its updates from the validator at {addr}")));
     }
     let rem = require_remote(r)?;
     refresh_peers(r, &rem);
@@ -1625,7 +1793,7 @@ pub fn my_delegation_tag(r: &Repo, epoch: u64) -> [u8; 32] {
 
 pub fn delegation_choice(r: &Repo, v: &View) -> Option<String> {
     let mine = v.org.account_of(&r.id.public())?.to_string();
-    let saved = r.read_secret_opt("delegation").ok().flatten().and_then(|b| String::from_utf8(b).ok());
+    let saved = r.read_local_opt("delegation").ok().flatten().and_then(|b| String::from_utf8(b).ok());
     Some(saved.filter(|s| v.org.members.contains_key(s)).unwrap_or(mine))
 }
 
@@ -1648,7 +1816,7 @@ pub fn delegate(r: &mut Repo, to: &str) -> Result<u64> {
     if !v.org.members.contains_key(to) {
         bail!("{to} isn't a member of this team");
     }
-    r.write_secret("delegation", to.as_bytes())?;
+    r.write_local("delegation", to.as_bytes())?;
     let e = delegate_entry(r, &v, to)?;
     let ep = rem.endpoint();
     let h = submit_raw(&ep, e.clone())?;
@@ -1685,56 +1853,7 @@ fn do_duties(r: &mut Repo, rem: &Remote, v: &View) -> Result<Vec<String>> {
             done.push(format!("confirmed where your vote goes for this period ({})", if Some(&to) == v.org.account_of(&r.id.public()).map(|s| s.to_string()).as_ref() { "you keep it".to_string() } else { format!("delegated to {to}") }));
         }
     }
-    let me = r.id.account.clone();
     let Some(my_account) = v.org.account_of(&r.id.public()).map(|s| s.to_string()) else { return Ok(done) };
-    let _ = me;
-    if v.org.in_group(&my_account, ADMINS) || v.org.in_group(&my_account, &v.org.gov_group()) {
-        let removed_since = v.org.removals.iter().any(|(h, _)| *h >= v.last_rotation_height) && v.any_grant;
-        if removed_since {
-            let mut k = r.store.keys.clone();
-            k.add_epoch(crate::crypto::rng::bytes32());
-            let epoch = k.current().epoch;
-            let wraps: Vec<([u8; 32], Vec<u8>)> = v.org.members.values().map(|m| {
-                let pk = Point::decompress(&m.pubkey).unwrap();
-                (m.pubkey, seal::seal_best(&pk, &kem_of(v, &m.pubkey), b"ehiko keygrant", &k.encode()))
-            }).collect();
-            submit_signed(rem, &r.id.key, SignedBody::KeyGrant { key_epoch: epoch, rotation: true, wraps })?;
-            done.push(format!("rotated team keys to epoch {epoch} after a removal (removed members can't read anything new)"));
-            return Ok(done);
-        }
-        let cur_epoch = r.store.keys.current().epoch;
-        let all_have_kem = v.org.members.values().all(|m| v.org.kem.contains_key(&m.pubkey));
-        let classical = v.org.members.values().any(|m| v.granted.get(&m.pubkey) == Some(&cur_epoch) && v.hybrid.get(&m.pubkey).copied().unwrap_or(0) < cur_epoch);
-        let caught_up = !v.any_grant || v.max_key_epoch.map(|m| cur_epoch >= m).unwrap_or(true);
-        if all_have_kem && classical && caught_up {
-            let mut k = r.store.keys.clone();
-            k.add_epoch(crate::crypto::rng::bytes32());
-            let epoch = k.current().epoch;
-            let wraps: Vec<([u8; 32], Vec<u8>)> = v.org.members.values().map(|m| {
-                let pk = Point::decompress(&m.pubkey).unwrap();
-                (m.pubkey, seal::seal_best(&pk, &kem_of(v, &m.pubkey), b"ehiko keygrant", &k.encode()))
-            }).collect();
-            submit_signed(rem, &r.id.key, SignedBody::KeyGrant { key_epoch: epoch, rotation: true, wraps })?;
-            done.push(format!("moved team keys to epoch {epoch} with quantum-resistant protection"));
-            return Ok(done);
-        }
-        let cur = r.store.keys.current().epoch;
-        if v.any_grant && v.max_key_epoch.map(|m| cur < m).unwrap_or(false) {
-            return Ok(done);
-        }
-        let need: Vec<([u8; 32], String)> = v.org.members.iter()
-            .filter(|(_, m)| v.granted.get(&m.pubkey).map(|e| *e < cur).unwrap_or(true))
-            .map(|(a, m)| (m.pubkey, a.clone()))
-            .collect();
-        if !need.is_empty() {
-            let wraps = need.iter().map(|(pk, _)| {
-                let p = Point::decompress(pk).unwrap();
-                (*pk, seal::seal_best(&p, &kem_of(v, pk), b"ehiko keygrant", &r.store.keys.encode()))
-            }).collect();
-            submit_signed(rem, &r.id.key, SignedBody::KeyGrant { key_epoch: cur, rotation: false, wraps })?;
-            done.push(format!("shared team keys with {}", need.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", ")));
-        }
-    }
     if let Some(round) = v.org.latest_round() {
         if let Some(idx) = round.index_of(&my_account) {
             if !round.deals.contains_key(&idx) {
@@ -1880,6 +1999,69 @@ pub fn comment(r: &mut Repo, target: &str, text: &str) -> Result<(Submitted, Id)
     Ok((submit_action(r, &rem, &v, action)?, thread))
 }
 
+pub fn issue_change(r: &mut Repo, number: Option<u32>, op: u8, text: &str, extra: &str, named: bool) -> Result<(Submitted, Option<u32>)> {
+    let v = action_view(r)?;
+    let rem = require_remote(r)?;
+    let issue: [u8; 16] = match number {
+        Some(n) => v.issues.iter().find(|i| i.n == n).map(|i| i.id).ok_or_else(|| err!("there's no issue #{n} (see  ehiko issues --all)"))?,
+        None => crate::crypto::rng::bytes32()[..16].try_into().unwrap(),
+    };
+    let nonce: [u8; 16] = crate::crypto::rng::bytes32()[..16].try_into().unwrap();
+    let by = if named {
+        let account = v.org.account_of(&r.id.public()).ok_or_else(|| err!("you're not a member of this team yet"))?.to_string();
+        Some((account, r.id.public(), r.id.sign(&crate::actions::issue_message(&nonce, &issue, op, text, extra))))
+    } else {
+        None
+    };
+    let mut check = View { org: v.org.clone(), issues: v.issues.clone(), ..Default::default() };
+    apply_issue(&mut check, v.height + 1, &nonce, &issue, op, text, extra, &by)?;
+    let action = Action::create(Body::Issue { nonce, issue, op, text: text.into(), extra: extra.into(), by }, &v.org, &r.id.secret())?;
+    let s = submit_action(r, &rem, &v, action)?;
+    let n = match &s {
+        Submitted::Included(_) => update(r).ok().and_then(|(v2, _)| v2.issues.iter().find(|i| i.id == issue).map(|i| i.n)),
+        Submitted::Queued => None,
+    };
+    Ok((s, n))
+}
+
+pub fn line_comment(r: &mut Repo, target: &str, path: &str, line: u32, text: &str) -> Result<(Submitted, Id)> {
+    let v = action_view(r)?;
+    let rem = require_remote(r)?;
+    let version = r.resolve(target)?;
+    let ver = r.version(&version)?;
+    let flat = r.tree_flat(Some(&version))?;
+    let path = path.replace('\\', "/").trim_start_matches("./").to_string();
+    let (_, fid) = flat.get(&path).ok_or_else(|| err!("{path} isn't in that version"))?;
+    let lines = String::from_utf8_lossy(&r.store.read_file(fid)?.1).lines().count().max(1) as u32;
+    if line == 0 || line > lines {
+        bail!("{path} has {lines} line{} in that version", if lines == 1 { "" } else { "s" });
+    }
+    let action = Action::create(Body::LineComment { thread: ver.change, version, path, line, text: text.into() }, &v.org, &r.id.secret())?;
+    Ok((submit_action(r, &rem, &v, action)?, ver.change))
+}
+
+pub fn report_check(r: &mut Repo, version: Id, name: &str, ok: bool, summary: &str) -> Result<Submitted> {
+    let v = action_view(r)?;
+    let rem = require_remote(r)?;
+    let mine = crate::actions::check_base(&version, name).mul(&r.id.secret()).compress();
+    if v.checks.get(&(version, name.to_string())).is_some_and(|l| l.iter().any(|c| c.tag == mine)) {
+        bail!("you already reported {name} for this version");
+    }
+    let action = Action::create(Body::Check { version, name: name.into(), ok, summary: summary.into() }, &v.org, &r.id.secret())?;
+    submit_action(r, &rem, &v, action)
+}
+
+pub fn resolve_comment(r: &mut Repo, target: &str, reopen: bool) -> Result<Submitted> {
+    let v = action_view(r)?;
+    let rem = require_remote(r)?;
+    let c = find_comment(&v, target).or_else(|| find_comment(&v, &format!("c:{target}"))).ok_or_else(|| err!("no comment {target} (ids look like c:1a2b3c4d in  ehiko review)"))?;
+    if c.resolved != reopen {
+        bail!("that comment is already {}", if reopen { "open" } else { "resolved" });
+    }
+    let action = Action::create(Body::Resolve { thread: c.thread, comment: c.entry, reopen }, &v.org, &r.id.secret())?;
+    submit_action(r, &rem, &v, action)
+}
+
 pub fn like(r: &mut Repo, target: &str) -> Result<Submitted> {
     let v = action_view(r)?;
     let rem = require_remote(r)?;
@@ -1907,139 +2089,17 @@ fn resolve_target(r: &Repo, v: &View, target: &str) -> Result<Id> {
     r.resolve(target)
 }
 
-struct Active {
-    file: PathBuf,
-    action: Action,
-    epoch: u64,
-    pieces: Vec<Action>,
-    next: usize,
-}
-
-fn prepare(r: &Repo, v: &View, file: PathBuf, mut action: Action) -> Result<Active> {
-    if action.proof.is_some() && action.verify(&v.org, v.org.epoch).is_err() {
-        action = Action::create(action.body.clone(), &v.org, &r.id.secret())?;
-    }
-    let members = v.org.ring(&[EVERYONE.into()]).len();
-    let pieces = if crate::actions::needs_parts(&action, members) { crate::actions::split(&action, members) } else { vec![action.clone()] };
-    Ok(Active { file, action, epoch: v.org.epoch, pieces, next: 0 })
-}
-
-fn next_round(every_ms: u128) -> Duration {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let at = (now / every_ms + 1) * every_ms;
-    Duration::from_millis((at - now) as u64)
-}
-
-pub fn cover_loop(r: &mut Repo, every: u64) -> Result<()> {
-    let rem = require_remote(r)?;
-    let lock = open_lock(r)?;
-    if let Err(fs::TryLockError::WouldBlock) = lock.try_lock() {
-        bail!("cover traffic is already running for this project");
-    }
-    fs::write(r.dot.join("cover.every"), every.to_string())?;
-    println!("sending one cover message every {} — queued actions take the place of empty ones (Ctrl-C to stop)", describe_secs(every));
-    let mut active: Option<Active> = None;
-    let mut round = 0u64;
-    loop {
-        let _held = &lock;
-        std::thread::sleep(next_round(every as u128 * 1000));
-        round += 1;
-        if let Err(e) = r.reload() {
-            eprintln!("round {round}: {e}");
-            continue;
-        }
-        if let Err(e) = fetch(r, &rem) {
-            eprintln!("round {round}: {e}");
-            continue;
-        }
-        let v = match replay(r) {
-            Ok(v) => v,
-            Err(e) => {
-                eprintln!("round {round}: {e}");
-                continue;
-            }
-        };
-        if let Some(a) = active.take() {
-            if a.epoch != v.org.epoch && a.action.proof.is_some() {
-                match prepare(r, &v, a.file.clone(), a.action) {
-                    Ok(x) => active = Some(x),
-                    Err(e) => {
-                        eprintln!("round {round}: a queued action no longer fits the team and was dropped: {e}");
-                        let _ = fs::remove_file(&a.file);
-                    }
-                }
-            } else {
-                active = Some(a);
-            }
-        }
-        if active.is_none() {
-            let mut queued: Vec<PathBuf> = fs::read_dir(outbox(r)).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
-            queued.sort();
-            if let Some(p) = queued.first() {
-                let name = format!("outbox/{}", p.file_name().unwrap().to_string_lossy());
-                match r.read_secret(&name).and_then(|b| Action::decode(&b)).and_then(|a| prepare(r, &v, p.clone(), a)) {
-                    Ok(x) => active = Some(x),
-                    Err(e) => {
-                        eprintln!("round {round}: a queued action could not be sent and was dropped: {e}");
-                        let _ = fs::remove_file(p);
-                    }
-                }
-            }
-        }
-        let msg = match &active {
-            Some(a) => a.pieces[a.next].clone(),
-            None => Action::null(),
-        };
-        match submit_anon(r, &rem, &v, &msg) {
-            Ok(_) => {
-                if let Some(a) = active.as_mut() {
-                    a.next += 1;
-                    if a.next == a.pieces.len() {
-                        let _ = fs::remove_file(&a.file);
-                        println!("round {round}: sent a queued action");
-                        active = None;
-                    } else {
-                        println!("round {round}: sent piece {} of {}", a.next, a.pieces.len());
-                    }
-                }
-            }
-            Err(e) => eprintln!("round {round}: {e}"),
-        }
-    }
-}
-
 pub fn copy(server: &str, relay: Option<&str>, dir: &std::path::Path) -> Result<Repo> {
+    let _wait = crate::util::spin("copying the project");
     let id = identity::load()?;
     let (pk, _) = server_key(server)?;
     let ep = Endpoint { server: server.into(), relay: relay.map(|s| s.to_string()), server_pub: pk };
     let (blocks, last_host) = fetch_all(&ep, 0, &[0u8; 32], None)?;
-    if !blocks.is_empty() && last_host != pk {
+    if !trusted_source(&blocks, &last_host, &pk) {
         bail!("this server's history doesn't lead to its own host key — refusing to copy");
     }
-    let mut epochs: BTreeMap<u32, [u8; 32]> = BTreeMap::new();
-    let mut chunker = None;
-    for b in &blocks {
-        for raw in &b.entries {
-            let Ok(Entry::Signed(s)) = Entry::decode(raw) else { continue };
-            let SignedBody::KeyGrant { wraps, .. } = &s.body else { continue };
-            for (pkk, w) in wraps {
-                if *pkk == id.public() {
-                    if let Ok(kb) = seal::open_any(&id.secret(), &id.kem_secret(), b"ehiko keygrant", w) {
-                        if let Ok(k) = Keyring::decode(&kb) {
-                            chunker.get_or_insert(k.chunker_secret);
-                            for e in &k.epochs {
-                                epochs.entry(e.epoch).or_insert(e.master);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let chunker = chunker.ok_or_else(|| err!("no team keys have been shared with you yet — ask an admin to run `ehiko update`"))?;
-    let keys = Keyring { chunker_secret: chunker, epochs: epochs.into_iter().map(|(epoch, master)| crate::store::objects::KeyEpoch { epoch, master }).collect() };
     fs::create_dir_all(dir)?;
-    let mut r = Repo::create(dir, id, keys)?;
+    let mut r = Repo::create(dir, id)?;
     save_remote(&r, &Remote { server: server.into(), relay: relay.map(|s| s.to_string()), server_pub: pk, candidate: None })?;
     for b in &blocks {
         store_block(&r, b)?;
@@ -2090,8 +2150,7 @@ pub fn audit_request(r: &mut Repo, target: &str, reason: &str) -> Result<Hash> {
     let id = v.anon.keys().find(|k| hex(&k[..]).starts_with(target)).copied().ok_or_else(|| err!("no anonymous entry starting with {target} (ids are shown by `ehiko review --ids`)"))?;
     let mut e = Enc::new();
     e.raw(&id).str(reason);
-    let sealed = crate::actions::seal_team(&r.store.keys, b"ehiko unmask request", &e.finish(), 512)?;
-    submit_signed(&rem, &r.id.key, SignedBody::UnmaskRequest { sealed })?;
+    submit_signed(&rem, &r.id.key, SignedBody::UnmaskRequest { details: e.finish() })?;
     let (v2, _) = update(r)?;
     Ok(v2.unmasks.last().map(|u| u.id).unwrap_or(id))
 }
@@ -2122,69 +2181,45 @@ pub fn object_kind(r: &Repo, id: &Id) -> &'static str {
     }
 }
 
+
 #[cfg(test)]
-mod part_tests {
+mod issue_tests {
     use super::*;
+    use crate::actions::issue_op::*;
 
-    fn feed(v: &mut View, h: u64, a: &Action, done: &mut Vec<(Hash, u64, Vec<u8>)>) {
-        if let Body::Part { index, total, next, data } = &a.body {
-            add_part(v, Orphan { height: h, eid: [index.to_le_bytes()[0]; 32], epoch: 1, index: *index, total: *total, next: *next, data: data.clone() }, done);
-        }
+    #[test]
+    fn closing_words_find_issue_numbers() {
+        assert_eq!(closing_refs("Fix save. Fixes #3, closes: #12 and resolved #3"), vec![3, 12]);
+        assert!(closing_refs("prefixes #4 and #5 alone").is_empty());
+        assert_eq!(closing_refs("fix #7"), vec![7]);
     }
 
-    fn sample() -> (Action, Vec<Action>) {
-        let a = Action { body: Body::Comment { thread: [7; 32], text: "x".repeat(60_000) }, audit_round: 0, proof: None };
-        let pieces = crate::actions::split(&a, 3);
-        (a, pieces)
+    fn view() -> View {
+        let mut v = View::default();
+        let k = crate::crypto::ed25519::SigningKey::generate();
+        v.org.members.insert("ana".into(), crate::chain::Member { pubkey: k.public, groups: Default::default() });
+        v
     }
 
     #[test]
-    fn pieces_have_one_size() {
-        let (_, pieces) = sample();
-        assert!(pieces.len() >= 3);
-        let keys = Keyring { chunker_secret: [1; 32], epochs: vec![crate::store::objects::KeyEpoch { epoch: 0, master: [2; 32] }] };
-        let sizes: BTreeSet<usize> = pieces.iter().chain([Action::null()].iter()).map(|p| seal_payload(&keys, p, 3).unwrap().len()).collect();
-        assert_eq!(sizes.len(), 1);
-    }
-
-    #[test]
-    fn reassembles_in_order_and_out_of_order() {
-        let (a, pieces) = sample();
-        let mut v = View::default();
-        let mut done = Vec::new();
-        for (i, p) in pieces.iter().enumerate() {
-            feed(&mut v, i as u64 + 1, p, &mut done);
-            link_orphans(&mut v, i as u64 + 1, &mut done);
-        }
-        assert_eq!(done.len(), 1);
-        assert_eq!(done[0].2, a.encode());
-        let mut v = View::default();
-        let mut done = Vec::new();
-        let n = pieces.len();
-        feed(&mut v, 1, &pieces[n - 1], &mut done);
-        for p in &pieces[..n - 1] {
-            feed(&mut v, 1, p, &mut done);
-        }
-        link_orphans(&mut v, 1, &mut done);
-        assert_eq!(done.len(), 1);
-        assert_eq!(done[0].2, a.encode());
-        assert!(v.parts.is_empty() && v.orphans.is_empty());
-    }
-
-    #[test]
-    fn ignores_forged_pieces() {
-        let (a, pieces) = sample();
-        let mut v = View::default();
-        let mut done = Vec::new();
-        feed(&mut v, 1, &pieces[0], &mut done);
-        let Body::Part { total, next, .. } = &pieces[1].body else { panic!() };
-        let forged = Action { body: Body::Part { index: 1, total: *total, next: *next, data: vec![0; 100] }, audit_round: 0, proof: None };
-        feed(&mut v, 2, &forged, &mut done);
-        for (i, p) in pieces.iter().enumerate().skip(1) {
-            feed(&mut v, i as u64 + 2, p, &mut done);
-        }
-        link_orphans(&mut v, 10, &mut done);
-        assert_eq!(done.len(), 1);
-        assert_eq!(done[0].2, a.encode());
+    fn issue_rules() {
+        let mut v = view();
+        let id = [1u8; 16];
+        apply_issue(&mut v, 1, &[0; 16], &id, OPEN, "Crash", "steps", &None).unwrap();
+        assert!(apply_issue(&mut v, 1, &[0; 16], &id, OPEN, "Again", "", &None).is_err());
+        assert!(apply_issue(&mut v, 1, &[0; 16], &[2; 16], OPEN, " ", "", &None).is_err());
+        apply_issue(&mut v, 2, &[0; 16], &id, LABEL, "", "bug, ui", &None).unwrap();
+        assert_eq!(v.issues[0].labels.len(), 2);
+        let many: Vec<String> = (0..25).map(|i| format!("l{i}")).collect();
+        assert!(apply_issue(&mut v, 2, &[0; 16], &id, LABEL, "", &many.join(","), &None).is_err());
+        assert_eq!(v.issues[0].labels.len(), 2, "a refused change leaves the issue as it was");
+        assert!(apply_issue(&mut v, 3, &[0; 16], &id, ASSIGN, "", "ana, zed", &None).is_err());
+        assert!(v.issues[0].assignees.is_empty());
+        apply_issue(&mut v, 3, &[0; 16], &id, ASSIGN, "", "ana", &None).unwrap();
+        apply_issue(&mut v, 4, &[0; 16], &id, CLOSE, "", "", &None).unwrap();
+        assert!(apply_issue(&mut v, 4, &[0; 16], &id, CLOSE, "", "", &None).is_err());
+        let forged = Some(("ana".to_string(), [9u8; 32], [0u8; 64]));
+        assert!(apply_issue(&mut v, 5, &[0; 16], &id, COMMENT, "hi", "", &forged).is_err());
+        assert!(v.issues[0].comments.is_empty());
     }
 }

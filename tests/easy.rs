@@ -1,7 +1,5 @@
 mod common;
 use common::*;
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 struct StopHost {
@@ -29,26 +27,6 @@ fn code_in(out: &str) -> String {
         })
         .unwrap_or("")
         .to_string()
-}
-
-fn http(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String) {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    let mut req = format!("{method} {path} HTTP/1.1\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
-    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
-        req.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
-    }
-    for (k, v) in headers {
-        req.push_str(&format!("{k}: {v}\r\n"));
-    }
-    req.push_str("\r\n");
-    req.push_str(body);
-    s.write_all(req.as_bytes()).unwrap();
-    let mut out = String::new();
-    let _ = s.read_to_string(&mut out);
-    let status = out.split_whitespace().nth(1).and_then(|x| x.parse().ok()).unwrap_or(0);
-    let body = out.split_once("\r\n\r\n").map(|x| x.1.to_string()).unwrap_or_default();
-    (status, body)
 }
 
 fn wait_for(e: &Env, user: &str, cwd: &str, args: &[&str], needle: &str) -> String {
@@ -158,7 +136,7 @@ fn everyday_commands_and_safety() {
     let o = e.run_input("me", ".", &[], &[("EHIKO_INTERACTIVE", "1")], "3\n");
     c.check("practice makes a safe project", o.contains("practice project") && e.exists("ehiko-practice-2/.ehiko") && e.exists("ehiko-practice-2/README.md"), &o);
     let o = e.run_input("me", ".", &[], &[("EHIKO_INTERACTIVE", "1")], "1\nwiz\n1\n");
-    c.check("start asks for a folder and who it's for", o.contains("started an encrypted project") && e.exists("wiz/.ehiko") && e.read("wiz/ehiko.policy").contains("everyone everyone 0"), &o);
+    c.check("start asks for a folder and who it's for", o.contains("started a project") && e.exists("wiz/.ehiko") && e.read("wiz/ehiko.policy").contains("everyone everyone 0"), &o);
     let o = e.run_input("me", ".", &[], &[], "");
     c.check("without a terminal it prints the options instead", o.contains("ehiko join CODE"), &o);
 
@@ -237,41 +215,13 @@ fn invite_codes_ui_and_access() {
 
     c.section("recovery code reminders");
     let o = e.run("bob", "alice-2", &[]);
-    c.check("members are reminded to store their recovery code", o.contains("recovery code"), &o);
+    c.check("members are reminded to store their recovery words", o.contains("recovery words"), &o);
     let o = e.run("bob", "alice-2", &["recovery-code", "--file", "rc.txt"]);
     let rc = e.read("alice-2/rc.txt");
-    c.check("a printable copy is written", o.contains("printable copy") && rc.contains("account: bob") && rc.matches('-').count() >= 15, &rc);
+    c.check("a printable copy is written", o.contains("printable copy") && rc.contains("account: bob") && rc.contains("24."), &rc);
     e.run("bob", "alice-2", &["recovery-code", "--saved"]);
     let o = e.run("bob", "alice-2", &[]);
-    c.check("confirming stops the reminder", !o.contains("recovery code"), &o);
-
-    c.section("browser UI");
-    let ui_port = free_port();
-    let i = e.spawn("alice", "alice", &["ui", "--no-open", "--port", &ui_port.to_string()], "ui.log");
-    let start = Instant::now();
-    while !e.read("ui.log").contains("?t=") {
-        assert!(start.elapsed() < Duration::from_secs(20) && !e.exited(i), "ui didn't start: {}", e.read("ui.log"));
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let token = e.read("ui.log").split("?t=").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
-    let (s, body) = http(ui_port, "GET", "/", &[], "");
-    c.check("the page loads", s == 200 && body.contains("<title>ehiko</title>"), &body);
-    let (s, _) = http(ui_port, "GET", "/", &[("Host", "attacker.example")], "");
-    c.check("other host names are refused", s == 403, "");
-    let (s, _) = http(ui_port, "GET", "/api/state", &[], "");
-    c.check("the API needs the token", s == 403, "");
-    let (s, body) = http(ui_port, "GET", "/api/state", &[("X-Ehiko-Token", &token)], "");
-    c.check("state has the project, team and members", s == 200 && body.contains("\"branch\":\"main\"") && body.contains("\"name\":\"bob\""), &body);
-    let (s, _) = http(ui_port, "POST", "/api/run", &[("X-Ehiko-Token", &token), ("Origin", "http://evil.example")], "{\"args\":[\"undo\"]}");
-    c.check("cross-site requests are refused", s == 403, "");
-    let (s, body) = http(ui_port, "POST", "/api/run", &[("X-Ehiko-Token", &token)], "{\"args\":[\"logout\"]}");
-    c.check("only everyday commands can run", s == 400 && body.contains("isn't available"), &body);
-    e.write("alice/README.md", "hello from the browser\n");
-    let (s, body) = http(ui_port, "GET", "/api/diff?path=README.md", &[("X-Ehiko-Token", &token)], "");
-    c.check("diff shows the change", s == 200 && body.contains("+hello from the browser"), &body);
-    let (s, body) = http(ui_port, "POST", "/api/run", &[("X-Ehiko-Token", &token)], "{\"args\":[\"save\",\"from the \\\"browser\\\"\"]}");
-    c.check("save runs from the browser", s == 200 && body.contains("\"ok\":true") && body.contains("from the \\\"browser\\\""), &body);
-    e.kill(i);
+    c.check("confirming stops the reminder", !o.contains("recovery words"), &o);
 
     c.section("more codes and stopping");
     let o = e.run("alice", "alice", &["invite", "--hours", "2"]);

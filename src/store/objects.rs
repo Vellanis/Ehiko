@@ -1,5 +1,6 @@
-use super::chunker::{padme, Chunker};
-use crate::crypto::{blake3, chacha, rng};
+use super::chunker::Chunker;
+use super::deflate;
+use crate::crypto::{blake3, rng};
 use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::BTreeMap;
@@ -7,100 +8,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub type Id = [u8; 32];
-
-#[derive(Clone)]
-pub struct KeyEpoch {
-    pub epoch: u32,
-    pub master: [u8; 32],
-}
-
-#[derive(Clone)]
-pub struct Keyring {
-    pub chunker_secret: [u8; 32],
-    pub epochs: Vec<KeyEpoch>,
-}
-
-impl Drop for Keyring {
-    fn drop(&mut self) {
-        crate::util::wipe(&mut self.chunker_secret);
-        for e in self.epochs.iter_mut() {
-            crate::util::wipe(&mut e.master);
-        }
-    }
-}
-
-impl Keyring {
-    pub fn generate() -> Keyring {
-        Keyring { chunker_secret: rng::bytes32(), epochs: vec![KeyEpoch { epoch: 0, master: rng::bytes32() }] }
-    }
-
-    pub fn current(&self) -> &KeyEpoch {
-        self.epochs.last().expect("keyring has no epochs")
-    }
-
-    fn find(&self, epoch: u32) -> Result<&KeyEpoch> {
-        self.epochs.iter().find(|e| e.epoch == epoch).ok_or_else(|| err!("no key for epoch {epoch} (removed from the group?)"))
-    }
-
-    fn derive(&self, epoch: u32, purpose: &str) -> Result<[u8; 32]> {
-        Ok(blake3::derive_key(purpose, &self.find(epoch)?.master))
-    }
-
-    pub fn enc_key(&self, epoch: u32) -> Result<[u8; 32]> {
-        self.derive(epoch, "ehiko 2026 object encryption")
-    }
-
-    pub fn id_key(&self) -> [u8; 32] {
-        blake3::derive_key("ehiko 2026 object id", &self.chunker_secret)
-    }
-
-    pub fn payload_key(&self, epoch: u32) -> Result<[u8; 32]> {
-        self.derive(epoch, "ehiko 2026 action payload")
-    }
-
-    pub fn local_key(&self) -> [u8; 32] {
-        blake3::derive_key("ehiko 2026 local state", &self.chunker_secret)
-    }
-
-    pub fn add_epoch(&mut self, master: [u8; 32]) -> u32 {
-        let epoch = self.current().epoch + 1;
-        self.epochs.push(KeyEpoch { epoch, master });
-        epoch
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        let mut e = Enc::new();
-        e.raw(&self.chunker_secret).u32(self.epochs.len() as u32);
-        for k in &self.epochs {
-            e.u32(k.epoch).raw(&k.master);
-        }
-        e.finish()
-    }
-
-    pub fn decode(b: &[u8]) -> Result<Keyring> {
-        let mut d = Dec::new(b);
-        let chunker_secret = d.arr32()?;
-        let n = d.u32()? as usize;
-        let mut epochs = Vec::with_capacity(n);
-        for _ in 0..n {
-            epochs.push(KeyEpoch { epoch: d.u32()?, master: d.arr32()? });
-        }
-        d.finish()?;
-        if epochs.is_empty() {
-            bail!("empty keyring");
-        }
-        Ok(Keyring { chunker_secret, epochs })
-    }
-
-    pub fn absorb(&mut self, other: &Keyring) {
-        for k in &other.epochs {
-            if !self.epochs.iter().any(|e| e.epoch == k.epoch) {
-                self.epochs.push(k.clone());
-            }
-        }
-        self.epochs.sort_by_key(|e| e.epoch);
-    }
-}
 
 pub const MODE_FILE: u8 = 0;
 pub const MODE_EXEC: u8 = 1;
@@ -211,17 +118,290 @@ impl Object {
     }
 }
 
+pub const MAX_OBJECT: usize = 64 << 20;
+
+const RAW: u8 = 0;
+const PACKED: u8 = 1;
+
+pub fn object_id(plain: &[u8]) -> Id {
+    blake3::hash_parts("ehiko 2026 object", &[plain])
+}
+
+fn worth_compressing(plain: &[u8]) -> bool {
+    if plain.len() < 64 {
+        return false;
+    }
+    if plain.len() <= 8192 {
+        return true;
+    }
+    let sample = &plain[plain.len() / 2 - 2048..plain.len() / 2 + 2048];
+    deflate::compress(sample).len() < sample.len() * 9 / 10
+}
+
+pub fn pack_blob(plain: &[u8]) -> Vec<u8> {
+    if worth_compressing(plain) {
+        let c = deflate::compress(plain);
+        if c.len() + 8 < plain.len() {
+            let mut out = Vec::with_capacity(c.len() + 1);
+            out.push(PACKED);
+            out.extend_from_slice(&c);
+            return out;
+        }
+    }
+    let mut out = Vec::with_capacity(plain.len() + 1);
+    out.push(RAW);
+    out.extend_from_slice(plain);
+    out
+}
+
+pub fn unpack_blob(blob: &[u8]) -> Result<Vec<u8>> {
+    match blob.split_first() {
+        Some((&RAW, rest)) => Ok(rest.to_vec()),
+        Some((&PACKED, rest)) => deflate::decompress(rest, MAX_OBJECT),
+        _ => bail!("this object was stored by an older ehiko or is damaged"),
+    }
+}
+
+const PACK_MAGIC: &[u8; 4] = b"EHP1";
+const INDEX_MAGIC: &[u8; 4] = b"EHI1";
+const PACK_AT: usize = 512;
+const MERGE_AT: usize = 8;
+
+struct Pack {
+    path: PathBuf,
+    ids: Vec<Id>,
+    spans: Vec<(u64, u32)>,
+}
+
+impl Pack {
+    fn load(index: &Path) -> Result<Pack> {
+        let b = fs::read(index)?;
+        let mut d = Dec::new(&b);
+        if d.raw(4)? != INDEX_MAGIC {
+            bail!("not an object index");
+        }
+        let n = d.u32()? as usize;
+        let mut ids = Vec::with_capacity(n);
+        let mut spans = Vec::with_capacity(n);
+        for _ in 0..n {
+            ids.push(d.arr32()?);
+            spans.push((d.u64()?, d.u32()?));
+        }
+        d.finish()?;
+        if ids.windows(2).any(|w| w[0] >= w[1]) {
+            bail!("object index is out of order");
+        }
+        Ok(Pack { path: index.with_extension("pack"), ids, spans })
+    }
+
+    fn find(&self, id: &Id) -> Option<(u64, u32)> {
+        self.ids.binary_search(id).ok().map(|i| self.spans[i])
+    }
+
+    fn read(&self, at: (u64, u32)) -> Result<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = fs::File::open(&self.path)?;
+        f.seek(SeekFrom::Start(at.0))?;
+        let mut out = vec![0u8; at.1 as usize];
+        f.read_exact(&mut out)?;
+        Ok(out)
+    }
+}
+
+const BATCH_LIMIT: usize = 64 << 20;
+
+#[derive(Default)]
+struct Batch {
+    items: BTreeMap<Id, Vec<u8>>,
+    size: usize,
+}
+
 pub struct ObjectStore {
     dir: PathBuf,
-    pub keys: Keyring,
-    chunker: Chunker,
+    chunker: &'static Chunker,
+    packs: std::sync::RwLock<Vec<Pack>>,
+    batch: std::sync::Mutex<Option<Batch>>,
 }
 
 impl ObjectStore {
-    pub fn open(dir: &Path, keys: Keyring) -> Result<ObjectStore> {
+    pub fn open(dir: &Path) -> Result<ObjectStore> {
         fs::create_dir_all(dir)?;
-        let chunker = Chunker::new(&keys.chunker_secret);
-        Ok(ObjectStore { dir: dir.to_path_buf(), keys, chunker })
+        let s = ObjectStore { dir: dir.to_path_buf(), chunker: Chunker::shared(), packs: std::sync::RwLock::new(Vec::new()), batch: std::sync::Mutex::new(None) };
+        s.rescan();
+        Ok(s)
+    }
+
+    fn pack_dir(&self) -> PathBuf {
+        self.dir.join("packs")
+    }
+
+    pub fn begin_batch(&self) {
+        let mut b = self.batch.lock().unwrap();
+        if b.is_none() {
+            *b = Some(Batch::default());
+        }
+    }
+
+    pub fn finish_batch(&self) -> Result<()> {
+        let taken = self.batch.lock().unwrap().take();
+        if let Some(b) = taken {
+            self.write_pack(b.items)?;
+        }
+        Ok(())
+    }
+
+    fn write_pack(&self, items: BTreeMap<Id, Vec<u8>>) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        fs::create_dir_all(self.pack_dir())?;
+        let name = format!("{:016x}", rng::below(u64::MAX));
+        let pack_path = self.pack_dir().join(format!("{name}.pack"));
+        let idx_path = self.pack_dir().join(format!("{name}.idx"));
+        let mut body = Vec::with_capacity(items.values().map(|b| b.len()).sum::<usize>() + 4);
+        body.extend_from_slice(PACK_MAGIC);
+        let mut idx = Enc::new();
+        idx.raw(INDEX_MAGIC).u32(items.len() as u32);
+        for (id, blob) in &items {
+            idx.raw(id).u64(body.len() as u64).u32(blob.len() as u32);
+            body.extend_from_slice(blob);
+        }
+        fs::write(pack_path.with_extension("tmp"), &body)?;
+        fs::rename(pack_path.with_extension("tmp"), &pack_path)?;
+        fs::write(idx_path.with_extension("itmp"), idx.finish())?;
+        fs::rename(idx_path.with_extension("itmp"), &idx_path)?;
+        self.rescan();
+        Ok(())
+    }
+
+    fn rescan(&self) {
+        let mut found = Vec::new();
+        if let Ok(rd) = fs::read_dir(self.pack_dir()) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().is_some_and(|x| x == "idx") && p.with_extension("pack").exists() {
+                    if let Ok(pack) = Pack::load(&p) {
+                        found.push(pack);
+                    }
+                }
+            }
+        }
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        *self.packs.write().unwrap() = found;
+    }
+
+    fn packed(&self, id: &Id) -> Option<Vec<u8>> {
+        for attempt in 0..2 {
+            {
+                let g = self.packs.read().unwrap();
+                for p in g.iter() {
+                    if let Some(at) = p.find(id) {
+                        if let Ok(b) = p.read(at) {
+                            return Some(b);
+                        }
+                    }
+                }
+            }
+            if attempt == 0 {
+                self.rescan();
+            }
+        }
+        None
+    }
+
+    fn in_pack(&self, id: &Id) -> bool {
+        self.packs.read().unwrap().iter().any(|p| p.find(id).is_some())
+    }
+
+    fn loose(&self) -> Vec<(Id, PathBuf)> {
+        let mut out = Vec::new();
+        let Ok(top) = fs::read_dir(&self.dir) else { return out };
+        for d in top.flatten() {
+            let name = d.file_name().to_string_lossy().to_string();
+            if name.len() != 2 {
+                continue;
+            }
+            let Ok(rd) = fs::read_dir(d.path()) else { continue };
+            for f in rd.flatten() {
+                let rest = f.file_name().to_string_lossy().to_string();
+                if let Some(id) = crate::util::unhex32(&format!("{name}{rest}")) {
+                    out.push((id, f.path()));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn tidy(&self) -> Result<bool> {
+        let packs = self.packs.read().unwrap().len();
+        let loose = self.loose();
+        if loose.len() < PACK_AT && packs < MERGE_AT {
+            return Ok(false);
+        }
+        fs::create_dir_all(self.pack_dir())?;
+        let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.pack_dir().join("lock"))?;
+        if lock.try_lock().is_err() {
+            return Ok(false);
+        }
+        self.rescan();
+        let old: Vec<PathBuf> = if self.packs.read().unwrap().len() >= MERGE_AT { self.packs.read().unwrap().iter().map(|p| p.path.clone()).collect() } else { Vec::new() };
+        enum From {
+            Loose(PathBuf),
+            Packed(usize, (u64, u32)),
+        }
+        let packs = self.packs.read().unwrap();
+        let mut items: BTreeMap<Id, From> = BTreeMap::new();
+        for (k, p) in packs.iter().enumerate().filter(|(_, p)| old.contains(&p.path)) {
+            for (i, id) in p.ids.iter().enumerate() {
+                items.insert(*id, From::Packed(k, p.spans[i]));
+            }
+        }
+        for (id, path) in &loose {
+            items.insert(*id, From::Loose(path.clone()));
+        }
+        if items.is_empty() {
+            return Ok(false);
+        }
+        let name = format!("{:016x}", rng::below(u64::MAX));
+        let pack_path = self.pack_dir().join(format!("{name}.pack"));
+        let idx_path = self.pack_dir().join(format!("{name}.idx"));
+        let mut out = std::io::BufWriter::new(fs::File::create(pack_path.with_extension("tmp"))?);
+        let mut idx = Enc::new();
+        idx.raw(INDEX_MAGIC);
+        let mut at = PACK_MAGIC.len() as u64;
+        let mut count = 0u32;
+        let mut entries = Enc::new();
+        std::io::Write::write_all(&mut out, PACK_MAGIC)?;
+        for (id, from) in &items {
+            let blob = match from {
+                From::Loose(p) => match fs::read(p) {
+                    Ok(b) => b,
+                    Err(_) => continue,
+                },
+                From::Packed(k, span) => packs[*k].read(*span)?,
+            };
+            std::io::Write::write_all(&mut out, &blob)?;
+            entries.raw(id).u64(at).u32(blob.len() as u32);
+            at += blob.len() as u64;
+            count += 1;
+        }
+        drop(packs);
+        std::io::Write::flush(&mut out)?;
+        drop(out);
+        idx.u32(count).raw(&entries.finish());
+        fs::rename(pack_path.with_extension("tmp"), &pack_path)?;
+        fs::write(idx_path.with_extension("itmp"), idx.finish())?;
+        fs::rename(idx_path.with_extension("itmp"), &idx_path)?;
+        self.rescan();
+        for (_, path) in &loose {
+            let _ = fs::remove_file(path);
+        }
+        for p in &old {
+            let _ = fs::remove_file(p.with_extension("idx"));
+            let _ = fs::remove_file(p);
+        }
+        self.rescan();
+        Ok(true)
     }
 
     fn path(&self, id: &Id) -> PathBuf {
@@ -230,51 +410,40 @@ impl ObjectStore {
     }
 
     pub fn has(&self, id: &Id) -> bool {
-        self.path(id).exists()
-    }
-
-    fn aad(id: &Id, epoch: u32) -> Vec<u8> {
-        let mut a = b"ehiko object".to_vec();
-        a.extend_from_slice(id);
-        a.extend_from_slice(&epoch.to_le_bytes());
-        a
-    }
-
-    fn seal(&self, id: &Id, plain: &[u8]) -> Result<Vec<u8>> {
-        let epoch = self.keys.current().epoch;
-        let mut padded = Vec::with_capacity(padme(plain.len() + 4));
-        padded.extend_from_slice(&(plain.len() as u32).to_le_bytes());
-        padded.extend_from_slice(plain);
-        padded.resize(padme(plain.len() + 4), 0);
-        let nonce = rng::bytes24();
-        let mut out = epoch.to_le_bytes().to_vec();
-        out.extend_from_slice(&nonce);
-        out.extend_from_slice(&chacha::seal(&self.keys.enc_key(epoch)?, &nonce, &Self::aad(id, epoch), &padded));
-        Ok(out)
+        self.batch.lock().unwrap().as_ref().is_some_and(|b| b.items.contains_key(id)) || self.path(id).exists() || self.in_pack(id)
     }
 
     fn unseal(&self, id: &Id, blob: &[u8]) -> Result<Vec<u8>> {
-        if blob.len() < 4 + 24 + 16 + 4 {
-            bail!("object blob too short");
-        }
-        let epoch = u32::from_le_bytes(blob[..4].try_into().unwrap());
-        let nonce: [u8; 24] = blob[4..28].try_into().unwrap();
-        let padded = chacha::open(&self.keys.enc_key(epoch)?, &nonce, &Self::aad(id, epoch), &blob[28..])
-            .map_err(|_| err!("object {} failed authentication", crate::util::short(id)))?;
-        let n = u32::from_le_bytes(padded[..4].try_into().unwrap()) as usize;
-        if n + 4 > padded.len() {
-            bail!("bad object padding");
-        }
-        let plain = padded[4..4 + n].to_vec();
-        if blake3::keyed_hash(&self.keys.id_key(), &plain) != *id {
-            bail!("object id mismatch");
+        let plain = unpack_blob(blob)?;
+        if object_id(&plain) != *id {
+            bail!("object {} is damaged", crate::util::short(id));
         }
         Ok(plain)
     }
 
     fn write_atomic(&self, id: &Id, blob: &[u8]) -> Result<()> {
         let p = self.path(id);
-        if p.exists() {
+        if self.has(id) {
+            return Ok(());
+        }
+        let full = {
+            let mut g = self.batch.lock().unwrap();
+            match g.as_mut() {
+                Some(b) => {
+                    b.size += blob.len();
+                    b.items.insert(*id, blob.to_vec());
+                    if b.size >= BATCH_LIMIT { Some(std::mem::take(&mut b.items)) } else { None }
+                }
+                None => None,
+            }
+        };
+        if self.batch.lock().unwrap().is_some() {
+            if let Some(items) = full {
+                if let Some(b) = self.batch.lock().unwrap().as_mut() {
+                    b.size = 0;
+                }
+                self.write_pack(items)?;
+            }
             return Ok(());
         }
         fs::create_dir_all(p.parent().unwrap())?;
@@ -286,9 +455,9 @@ impl ObjectStore {
 
     pub fn put(&self, o: &Object) -> Result<Id> {
         let plain = o.encode();
-        let id = blake3::keyed_hash(&self.keys.id_key(), &plain);
+        let id = object_id(&plain);
         if !self.has(&id) {
-            self.write_atomic(&id, &self.seal(&id, &plain)?)?;
+            self.write_atomic(&id, &pack_blob(&plain))?;
         }
         Ok(id)
     }
@@ -303,7 +472,13 @@ impl ObjectStore {
     }
 
     pub fn blob(&self, id: &Id) -> Result<Vec<u8>> {
-        fs::read(self.path(id)).map_err(|_| err!("missing object {}", crate::util::short(id)))
+        if let Some(b) = self.batch.lock().unwrap().as_ref().and_then(|b| b.items.get(id).cloned()) {
+            return Ok(b);
+        }
+        match fs::read(self.path(id)) {
+            Ok(b) => Ok(b),
+            Err(_) => self.packed(id).ok_or_else(|| err!("missing object {}", crate::util::short(id))),
+        }
     }
 
     pub fn get(&self, id: &Id) -> Result<Object> {
@@ -429,29 +604,77 @@ mod tests {
     }
 
     #[test]
-    fn store_roundtrip_dedup_and_tamper() {
+    fn store_roundtrip_dedup_compression_and_tamper() {
         let d = tmp("objects");
-        let s = ObjectStore::open(&d, Keyring::generate()).unwrap();
-        let data: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let s = ObjectStore::open(&d).unwrap();
+        let data: Vec<u8> = include_bytes!("objects.rs").repeat(8);
         let a = s.put_file(&data, MODE_FILE).unwrap();
         let b = s.put_file(&data, MODE_FILE).unwrap();
         assert_eq!(a, b);
         assert_eq!(s.read_file(&a).unwrap().1, data);
-        let blob = s.blob(&a).unwrap();
-        assert!(!blob.windows(16).any(|w| data.windows(16).next() == Some(w)));
+        let mut ids = std::collections::BTreeSet::new();
+        s.reachable(&a, &mut ids).unwrap();
+        let stored: usize = ids.iter().map(|i| s.blob(i).unwrap().len()).sum();
+        assert!(stored * 3 < data.len(), "stored {stored} of {}", data.len());
+        let chunk = ids.iter().find(|i| matches!(s.get(i), Ok(Object::Chunk(_)))).copied().unwrap();
+        let blob = s.blob(&chunk).unwrap();
+        let other = ObjectStore::open(&tmp("objects2")).unwrap();
         let mut bad = blob.clone();
         let last = bad.len() - 1;
         bad[last] ^= 1;
-        let other = ObjectStore::open(&tmp("objects2"), s.keys.clone()).unwrap();
-        assert!(other.put_blob(&a, &bad).is_err());
-        assert!(other.put_blob(&a, &blob).is_ok());
-        let stranger = ObjectStore::open(&tmp("objects3"), Keyring::generate()).unwrap();
-        assert!(stranger.put_blob(&a, &blob).is_err());
+        assert!(other.put_blob(&chunk, &bad).is_err());
+        assert!(other.put_blob(&a, &blob).is_err());
+        assert!(other.put_blob(&chunk, &blob).is_ok());
+        assert!(unpack_blob(&[9, 1, 2]).is_err());
+        let mut noise = vec![0u8; 50_000];
+        blake3::xof_parts("noise", &[b"z"], &mut noise);
+        assert_eq!(pack_blob(&noise)[0], RAW, "data that doesn't shrink is stored as it is");
+        assert_eq!(unpack_blob(&pack_blob(&noise)).unwrap(), noise);
+    }
+
+    #[test]
+    fn packing_keeps_every_object_readable() {
+        let d = tmp("pack");
+        let s = ObjectStore::open(&d).unwrap();
+        let mut files = Vec::new();
+        for i in 0..PACK_AT + 40 {
+            let text = format!("file {i}\n").repeat(i % 7 + 1);
+            files.push((s.put_file(text.as_bytes(), MODE_FILE).unwrap(), text));
+        }
+        assert!(s.tidy().unwrap());
+        assert!(s.loose().is_empty());
+        let other = ObjectStore::open(&d).unwrap();
+        for (id, text) in &files {
+            assert_eq!(other.read_file(id).unwrap().1, text.as_bytes());
+            assert!(other.has(id));
+        }
+        let again = s.put_file(b"file 3\n", MODE_FILE).unwrap();
+        assert!(s.loose().is_empty() || s.read_file(&again).is_ok());
+        for k in 0..MERGE_AT {
+            let extra: Vec<(Id, String)> = (0..PACK_AT).map(|i| {
+                let t = format!("round {k} item {i}\n");
+                (s.put_file(t.as_bytes(), MODE_FILE).unwrap(), t)
+            }).collect();
+            s.tidy().unwrap();
+            for (id, t) in extra.iter().step_by(97) {
+                assert_eq!(s.read_file(id).unwrap().1, t.as_bytes());
+            }
+        }
+        assert!(s.packs.read().unwrap().len() < MERGE_AT);
+        s.begin_batch();
+        let batched = s.put_file(b"written in a batch", MODE_FILE).unwrap();
+        assert_eq!(s.read_file(&batched).unwrap().1, b"written in a batch");
+        assert!(!s.path(&batched).exists());
+        s.finish_batch().unwrap();
+        assert_eq!(ObjectStore::open(&d).unwrap().read_file(&batched).unwrap().1, b"written in a batch");
+        for (id, text) in files.iter().step_by(13) {
+            assert_eq!(ObjectStore::open(&d).unwrap().read_file(id).unwrap().1, text.as_bytes());
+        }
     }
 
     #[test]
     fn flat_tree_roundtrip() {
-        let s = ObjectStore::open(&tmp("tree"), Keyring::generate()).unwrap();
+        let s = ObjectStore::open(&tmp("tree")).unwrap();
         let mut flat = Flat::new();
         flat.insert("a.txt".into(), (MODE_FILE, s.put_file(b"a", MODE_FILE).unwrap()));
         flat.insert("src/x/y.rs".into(), (MODE_EXEC, s.put_file(b"y", MODE_EXEC).unwrap()));
@@ -461,21 +684,9 @@ mod tests {
     }
 
     #[test]
-    fn rotated_keys_still_read_old_objects() {
-        let s = ObjectStore::open(&tmp("rot"), Keyring::generate()).unwrap();
-        let old = s.put_file(b"before rotation", MODE_FILE).unwrap();
-        let mut keys = s.keys.clone();
-        keys.add_epoch(rng::bytes32());
-        let s2 = ObjectStore::open(&tmp("rot2"), keys).unwrap();
-        let mut all = std::collections::BTreeSet::new();
-        s.reachable(&old, &mut all).unwrap();
-        for id in &all {
-            s2.put_blob(id, &s.blob(id).unwrap()).unwrap();
-        }
-        let new = s2.put_file(b"after rotation", MODE_FILE).unwrap();
-        assert_eq!(s2.put_file(b"before rotation", MODE_FILE).unwrap(), old, "unchanged content keeps its id across rotation");
-        assert_eq!(s2.read_file(&old).unwrap().1, b"before rotation");
-        let s3 = ObjectStore::open(&tmp("rot3"), s.keys.clone()).unwrap();
-        assert!(s3.put_blob(&new, &s2.blob(&new).unwrap()).is_err());
+    fn same_content_has_same_id_everywhere() {
+        let x = ObjectStore::open(&tmp("same1")).unwrap();
+        let y = ObjectStore::open(&tmp("same2")).unwrap();
+        assert_eq!(x.put_file(b"shared text", MODE_FILE).unwrap(), y.put_file(b"shared text", MODE_FILE).unwrap());
     }
 }

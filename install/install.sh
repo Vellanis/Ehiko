@@ -41,4 +41,8 @@ case ":$PATH:" in
   *) say "add it to your PATH:  echo 'export PATH=\"$DEST:\$PATH\"' >> ~/.profile   (then open a new terminal)" ;;
 esac
 say ""
-say "next: run  ehiko  in a folder to begin"
+if [ -z "${EHIKO_NO_SETUP:-}" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+  "$DEST/ehiko" setup </dev/tty || say "run  ehiko setup  later to choose your password, recovery words and backups"
+else
+  say "next: run  ehiko setup  to choose your password, recovery words and backups"
+fi

@@ -1,19 +1,17 @@
 use crate::chain::{AuditRound, GovOp, Hash, Member, OrgState};
-use crate::client::{AnonRec, Approval, CommentRec, Orphan, PartChain, Proposal, UnmaskRec, View};
+use crate::client::{AnonRec, Approval, CommentRec, Proposal, UnmaskRec, View};
 use crate::crypto::Point;
 use crate::store::Id;
 use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAGIC: &[u8; 4] = b"EHC8";
+const MAGIC: &[u8; 4] = b"EHC9";
 
 pub struct Checkpoint {
     pub height: u64,
     pub block_hash: Hash,
     pub view: View,
-    pub chain_keys: BTreeMap<u32, [u8; 32]>,
-    pub chunker: Option<[u8; 32]>,
 }
 
 fn strs(e: &mut Enc, v: &[String]) {
@@ -46,21 +44,6 @@ fn point(e: &mut Enc, p: &Point) {
 
 fn get_point(d: &mut Dec) -> Result<Point> {
     Point::decompress(&d.arr32()?).ok_or_else(|| err!("bad point in checkpoint"))
-}
-
-fn opt_u32(e: &mut Enc, v: Option<u32>) {
-    match v {
-        Some(x) => {
-            e.u8(1).u32(x);
-        }
-        None => {
-            e.u8(0);
-        }
-    }
-}
-
-fn get_opt_u32(d: &mut Dec) -> Result<Option<u32>> {
-    Ok(if d.u8()? == 0 { None } else { Some(d.u32()?) })
 }
 
 fn opt_str(e: &mut Enc, v: &Option<String>) {
@@ -288,7 +271,15 @@ fn encode_view(e: &mut Enc, v: &View) {
     }
     e.u32(v.comments.len() as u32);
     for c in &v.comments {
-        e.u64(c.height).raw(&c.entry).raw(&c.thread).raw(&c.pseudonym).str(&c.text);
+        e.u64(c.height).raw(&c.entry).raw(&c.thread).raw(&c.pseudonym).str(&c.text).u8(c.resolved as u8);
+        match &c.at {
+            Some((ver, path, line)) => {
+                e.u8(1).raw(ver).str(path).u32(*line);
+            }
+            None => {
+                e.u8(0);
+            }
+        }
     }
     e.u32(v.likes.len() as u32);
     for (t, tags) in &v.likes {
@@ -297,17 +288,31 @@ fn encode_view(e: &mut Enc, v: &View) {
     }
     set32(e, v.known_versions.iter());
     set32(e, v.known_objects.iter());
-    e.u32(v.granted.len() as u32);
-    for (k, ep) in &v.granted {
-        e.raw(k).u32(*ep);
+    e.u32(v.issues.len() as u32);
+    for i in &v.issues {
+        e.raw(&i.id).u32(i.n).u64(i.height).str(&i.title).str(&i.body).u8(i.open as u8);
+        opt_str(e, &i.author);
+        strs(e, &i.labels.iter().cloned().collect::<Vec<_>>());
+        strs(e, &i.assignees.iter().cloned().collect::<Vec<_>>());
+        set32(e, i.links.iter());
+        e.u32(i.comments.len() as u32);
+        for c in &i.comments {
+            e.u64(c.height).str(&c.text);
+            opt_str(e, &c.author);
+        }
+        e.u32(i.log.len() as u32);
+        for (h, t) in &i.log {
+            e.u64(*h).str(t);
+        }
     }
-    e.u32(v.hybrid.len() as u32);
-    for (k, ep) in &v.hybrid {
-        e.raw(k).u32(*ep);
+    e.u32(v.checks.len() as u32);
+    for ((ver, name), list) in &v.checks {
+        e.raw(ver).str(name).u32(list.len() as u32);
+        for c in list {
+            e.raw(&c.tag).u8(c.ok as u8).str(&c.summary).u64(c.height);
+        }
     }
-    e.u64(v.last_rotation_height);
-    opt_u32(e, v.max_key_epoch);
-    e.u8(v.any_grant as u8).u32(v.anon.len() as u32);
+    e.u32(v.anon.len() as u32);
     for (id, a) in &v.anon {
         e.raw(id).u64(a.height).u8(kind_code(a.kind)).u64(a.audit_round);
         point(e, &a.audit.0);
@@ -334,14 +339,6 @@ fn encode_view(e: &mut Enc, v: &View) {
     events(e, &v.events);
     events(e, &v.invalid);
     e.raw(&v.token_key);
-    e.u32(v.parts.len() as u32);
-    for (k, c) in &v.parts {
-        e.raw(k).u32(c.total).u32(c.have).bytes(&c.data).u64(c.last);
-    }
-    e.u32(v.orphans.len() as u32);
-    for (k, o) in &v.orphans {
-        e.raw(k).u64(o.height).raw(&o.eid).u64(o.epoch).u32(o.index).u32(o.total).raw(&o.next).bytes(&o.data);
-    }
 }
 
 fn decode_view(d: &mut Dec) -> Result<View> {
@@ -374,7 +371,11 @@ fn decode_view(d: &mut Dec) -> Result<View> {
         v.authors.insert(c, d.arr32()?);
     }
     for _ in 0..d.u32()? {
-        v.comments.push(CommentRec { height: d.u64()?, entry: d.arr32()?, thread: d.arr32()?, pseudonym: d.arr32()?, text: d.str()? });
+        let mut c = CommentRec { height: d.u64()?, entry: d.arr32()?, thread: d.arr32()?, pseudonym: d.arr32()?, text: d.str()?, at: None, resolved: d.u8()? != 0 };
+        if d.u8()? == 1 {
+            c.at = Some((d.arr32()?, d.str()?, d.u32()?));
+        }
+        v.comments.push(c);
     }
     for _ in 0..d.u32()? {
         let t = d.arr32()?;
@@ -383,16 +384,31 @@ fn decode_view(d: &mut Dec) -> Result<View> {
     v.known_versions = get_vec32(d)?.into_iter().collect::<HashSet<_>>();
     v.known_objects = get_vec32(d)?.into_iter().collect::<HashSet<_>>();
     for _ in 0..d.u32()? {
-        let k = d.arr32()?;
-        v.granted.insert(k, d.u32()?);
+        let id: [u8; 16] = d.raw(16)?.try_into().map_err(|_| err!("bad issue id"))?;
+        let mut i = crate::client::Issue { id, n: d.u32()?, height: d.u64()?, title: d.str()?, body: d.str()?, open: d.u8()? != 0, ..Default::default() };
+        i.author = get_opt_str(d)?;
+        i.labels = get_strs(d)?.into_iter().collect();
+        i.assignees = get_strs(d)?.into_iter().collect();
+        i.links = get_vec32(d)?;
+        for _ in 0..d.u32()? {
+            let height = d.u64()?;
+            let text = d.str()?;
+            i.comments.push(crate::client::IssueComment { height, text, author: get_opt_str(d)? });
+        }
+        for _ in 0..d.u32()? {
+            i.log.push((d.u64()?, d.str()?));
+        }
+        v.issues.push(i);
     }
     for _ in 0..d.u32()? {
-        let k = d.arr32()?;
-        v.hybrid.insert(k, d.u32()?);
+        let ver = d.arr32()?;
+        let name = d.str()?;
+        let mut list = Vec::new();
+        for _ in 0..d.u32()? {
+            list.push(crate::client::CheckRec { tag: d.arr32()?, ok: d.u8()? != 0, summary: d.str()?, height: d.u64()? });
+        }
+        v.checks.insert((ver, name), list);
     }
-    v.last_rotation_height = d.u64()?;
-    v.max_key_epoch = get_opt_u32(d)?;
-    v.any_grant = d.u8()? != 0;
     for _ in 0..d.u32()? {
         let id = d.arr32()?;
         let height = d.u64()?;
@@ -428,14 +444,6 @@ fn decode_view(d: &mut Dec) -> Result<View> {
     v.events = get_events(d)?;
     v.invalid = get_events(d)?;
     v.token_key = d.arr32()?;
-    for _ in 0..d.u32()? {
-        let k = d.arr32()?;
-        v.parts.insert(k, PartChain { total: d.u32()?, have: d.u32()?, data: d.bytes()?, last: d.u64()? });
-    }
-    for _ in 0..d.u32()? {
-        let k = d.arr32()?;
-        v.orphans.insert(k, Orphan { height: d.u64()?, eid: d.arr32()?, epoch: d.u64()?, index: d.u32()?, total: d.u32()?, next: d.arr32()?, data: d.bytes()? });
-    }
     Ok(v)
 }
 
@@ -443,11 +451,6 @@ pub fn encode(c: &Checkpoint) -> Vec<u8> {
     let mut e = Enc::new();
     e.raw(MAGIC).u64(c.height).raw(&c.block_hash);
     encode_view(&mut e, &c.view);
-    e.u32(c.chain_keys.len() as u32);
-    for (ep, k) in &c.chain_keys {
-        e.u32(*ep).raw(k);
-    }
-    e.opt32(&c.chunker);
     e.finish()
 }
 
@@ -459,14 +462,8 @@ pub fn decode(b: &[u8]) -> Result<Checkpoint> {
     let height = d.u64()?;
     let block_hash = d.arr32()?;
     let view = decode_view(&mut d)?;
-    let mut chain_keys = BTreeMap::new();
-    for _ in 0..d.u32()? {
-        let ep = d.u32()?;
-        chain_keys.insert(ep, d.arr32()?);
-    }
-    let chunker = d.opt32()?;
     d.finish()?;
-    Ok(Checkpoint { height, block_hash, view, chain_keys, chunker })
+    Ok(Checkpoint { height, block_hash, view })
 }
 
 pub fn fingerprint(v: &View) -> String {
@@ -489,7 +486,7 @@ pub fn fingerprint(v: &View) -> String {
     let mut lk: Vec<String> = v.likes.iter().map(|(t, s)| format!("{}:{}", h(t), s.len())).collect();
     lk.sort();
     out.push(format!("likes {lk:?} versions {} objects {}", v.known_versions.len(), v.known_objects.len()));
-    out.push(format!("grants {} rot {} max {:?} anon {}", v.granted.len(), v.last_rotation_height, v.max_key_epoch, v.anon.len()));
+    out.push(format!("issues {:?} anon {}", v.issues.iter().map(|i| (i.n, i.open, i.title.clone(), i.comments.len(), i.labels.len())).collect::<Vec<_>>(), v.anon.len()));
     out.push(format!("unmasks {:?}", v.unmasks.iter().map(|u| (u.reason.clone(), u.approvals.clone(), u.result.clone())).collect::<Vec<_>>()));
     out.push(format!("events {:?}", v.events));
     out.push(format!("invalid {:?}", v.invalid));
@@ -513,6 +510,23 @@ mod tests {
         let back = decode_org(&mut Dec::new(&bytes)).unwrap();
         assert_eq!(back.team_model, "qwen2.5-coder:7b");
         assert_eq!(back.backup_after_secs, 600);
-        assert_eq!(MAGIC, b"EHC8");
+        assert_eq!(MAGIC, b"EHC9");
+    }
+
+    #[test]
+    fn issues_survive_a_checkpoint() {
+        let mut v = View::default();
+        let mut i = crate::client::Issue { id: [3; 16], n: 1, height: 4, title: "Crash".into(), body: "steps".into(), open: true, author: Some("ana".into()), ..Default::default() };
+        i.labels.insert("bug".into());
+        i.assignees.insert("bo".into());
+        i.links.push([5; 32]);
+        i.comments.push(crate::client::IssueComment { height: 5, author: None, text: "same here".into() });
+        i.log.push((4, "opened".into()));
+        v.issues.push(i.clone());
+        v.checks.insert(([6; 32], "tests".into()), vec![crate::client::CheckRec { tag: [7; 32], ok: true, summary: "12 passed".into(), height: 9 }]);
+        let c = Checkpoint { height: 0, block_hash: [0; 32], view: v };
+        let back = decode(&encode(&c)).unwrap();
+        assert_eq!(back.view.issues, vec![i]);
+        assert_eq!(back.view.checks.get(&([6; 32], "tests".to_string())).map(|l| l[0].summary.clone()), Some("12 passed".into()));
     }
 }

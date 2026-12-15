@@ -80,7 +80,9 @@ impl Env {
             .env("EHIKO_UPNP", "off")
             .env("EHIKO_OLLAMA", "127.0.0.1:1")
             .env_remove("EHIKO_RELAY")
-            .env_remove("EHIKO_INTERACTIVE");
+            .env_remove("EHIKO_INTERACTIVE")
+            .env_remove("EHIKO_UNLOCK")
+            .env_remove("XDG_RUNTIME_DIR");
         for (k, v) in &self.extra {
             c.env(k, v);
         }
@@ -302,7 +304,18 @@ pub fn first_hex8(out: &str) -> String {
 }
 
 pub fn recovery_code(out: &str) -> String {
-    out.lines().map(|l| l.trim().replace('-', "")).find(|l| l.len() == 64 && is_hex(l)).unwrap_or_default()
+    let mut w: Vec<(usize, String)> = Vec::new();
+    for t in out.split_whitespace().collect::<Vec<_>>().windows(2) {
+        if let Some(n) = t[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=24).contains(n) && t[1].chars().all(|c| c.is_ascii_lowercase())) {
+            w.push((n, t[1].to_string()));
+        }
+    }
+    w.sort();
+    w.dedup_by_key(|x| x.0);
+    if w.len() != 24 {
+        return String::new();
+    }
+    w.into_iter().map(|x| x.1).collect::<Vec<_>>().join(" ")
 }
 
 pub fn count(out: &str, needle: &str) -> usize {
@@ -465,16 +478,3 @@ pub fn mock_model(kind: Mock) -> String {
     addr
 }
 
-pub fn anon_sizes_per_block(blocks_dir: &Path) -> Vec<(u64, Vec<usize>)> {
-    let mut names: Vec<u64> = fs::read_dir(blocks_dir).unwrap().filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect();
-    names.sort();
-    let mut out = Vec::new();
-    for h in names {
-        let b = ehiko::chain::Block::decode(&fs::read(blocks_dir.join(format!("{h:012}"))).unwrap()).unwrap();
-        let sizes: Vec<usize> = b.entries.iter().filter(|e| e.first() == Some(&1)).map(|e| e.len()).collect();
-        if !sizes.is_empty() {
-            out.push((h, sizes));
-        }
-    }
-    out
-}

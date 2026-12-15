@@ -17,7 +17,7 @@ $out = Join-Path $PSScriptRoot ("ehiko-$version.vsix")
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("ehiko-vsix-" + [guid]::NewGuid().ToString('N'))
 $ext = Join-Path $stage 'extension'
 New-Item -ItemType Directory -Path $ext | Out-Null
-foreach ($f in 'package.json', 'extension.js', 'panels.js', 'work.js', 'assistant.js', 'download.js', 'README.md') {
+foreach ($f in 'package.json', 'extension.js', 'panels.js', 'review.js', 'work.js', 'assistant.js', 'download.js', 'lock.js', 'README.md') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $ext
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media') -Destination $ext -Recurse
@@ -42,7 +42,7 @@ $repo = 'https://github.com/Vellanis/Ehiko'
 $manifest = '<?xml version="1.0" encoding="utf-8"?><PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011"><Metadata>' +
   '<Identity Language="en-US" Id="' + $pkg.name + '" Version="' + $version + '" Publisher="' + $Publisher + '"/>' +
   '<DisplayName>' + $name + '</DisplayName><Description xml:space="preserve">' + $desc + '</Description>' +
-  '<Tags>version control,git,privacy,encryption,scm</Tags><Categories>SCM Providers,Other</Categories><GalleryFlags>Public Preview</GalleryFlags><Properties>' +
+  '<Tags>version control,git,code hosting,code review,scm</Tags><Categories>SCM Providers,Other</Categories><GalleryFlags>Public Preview</GalleryFlags><Properties>' +
   '<Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.82.0"/><Property Id="Microsoft.VisualStudio.Code.ExtensionDependencies" Value=""/><Property Id="Microsoft.VisualStudio.Code.ExtensionPack" Value=""/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/><Property Id="Microsoft.VisualStudio.Code.LocalizedLanguages" Value=""/><Property Id="Microsoft.VisualStudio.Code.EnabledApiProposals" Value=""/><Property Id="Microsoft.VisualStudio.Code.ExecutesCode" Value="true"/><Property Id="Microsoft.VisualStudio.Services.Links.Source" Value="' + $repo + '"/><Property Id="Microsoft.VisualStudio.Services.Links.Getstarted" Value="' + $repo + '"/><Property Id="Microsoft.VisualStudio.Services.Links.GitHub" Value="' + $repo + '"/><Property Id="Microsoft.VisualStudio.Services.Links.Support" Value="' + $repo + '/issues"/><Property Id="Microsoft.VisualStudio.Services.Links.Learn" Value="' + $repo + '"/><Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true"/><Property Id="Microsoft.VisualStudio.Services.Content.Pricing" Value="Free"/></Properties>' +
   '<License>extension/LICENSE.txt</License><Icon>extension/media/icon.png</Icon></Metadata><Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/><Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE.txt" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/media/icon.png" Addressable="true"/></Assets></PackageManifest>'
 [System.IO.File]::WriteAllText((Join-Path $stage 'extension.vsixmanifest'), $manifest, $utf8)

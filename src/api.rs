@@ -48,7 +48,8 @@ pub fn state(r: &mut Repo, contact_host: bool) -> Result<String> {
                 let ev = v.evaluate(r, p)?;
                 let needs: Vec<String> = ev.requirements.approvals.iter().map(|(g, n)| format!("{{\"group\":{},\"need\":{n},\"has\":{}}}", q(g), ev.counts.get(g).unwrap_or(&0))).collect();
                 let likes = v.likes.get(&p.version).map(|s| s.len()).unwrap_or(0);
-                proposals.push(format!("{{\"n\":{},\"version\":{},\"full\":{},\"change\":{},\"title\":{},\"needs\":{},\"likes\":{likes},\"stale\":{},\"blocked\":{}}}", i + 1, q(&vshort(&p.version)), q(&hex(&p.version)), q(&cshort(&ver.change)), q(&ver.title), arr(needs), ev.stale, !ev.missing_write.is_empty()));
+                let checks = checks_json(&v, &p.version);
+                proposals.push(format!("{{\"n\":{},\"version\":{},\"full\":{},\"change\":{},\"title\":{},\"needs\":{},\"likes\":{likes},\"stale\":{},\"blocked\":{},\"checks\":{checks}}}", i + 1, q(&vshort(&p.version)), q(&hex(&p.version)), q(&cshort(&ver.change)), q(&ver.title), arr(needs), ev.stale, !ev.missing_write.is_empty()));
             }
             let comments: Vec<String> = v.comments.iter().map(|cm| format!("{{\"thread\":{},\"who\":{},\"text\":{}}}", q(&cshort(&cm.thread)), q(&v.pseudonym(&cm.thread, &cm.pseudonym)), q(&cm.text))).collect();
             let votes: Vec<String> = crate::easy::pending_votes(&v.org).iter().enumerate().map(|(i, (_, op, n))| format!("{{\"n\":{},\"what\":{},\"have\":{n},\"need\":{}}}", i + 1, q(&op.describe()), v.org.admin_threshold)).collect();
@@ -70,7 +71,7 @@ pub fn state(r: &mut Repo, contact_host: bool) -> Result<String> {
                 _ => false,
             };
             format!(
-                "{{\"host\":{},\"online\":{online},\"main\":{},\"main_full\":{},\"me\":{},\"decider\":{decider},\"shared\":{shared},\"proposals\":{},\"comments\":{},\"votes\":{},\"waiting\":{},\"members\":{}}}",
+                "{{\"host\":{},\"online\":{online},\"main\":{},\"main_full\":{},\"me\":{},\"decider\":{decider},\"shared\":{shared},\"proposals\":{},\"comments\":{},\"votes\":{},\"waiting\":{},\"members\":{},\"issues\":{}}}",
                 q(&crate::net::describe(&rem.server)),
                 v.main.map(|m| q(&vshort(&m))).unwrap_or_else(|| "null".into()),
                 v.main.map(|m| q(&hex(&m))).unwrap_or_else(|| "null".into()),
@@ -79,7 +80,8 @@ pub fn state(r: &mut Repo, contact_host: bool) -> Result<String> {
                 arr(comments),
                 arr(votes),
                 arr(waiting),
-                arr(members)
+                arr(members),
+                issues_json(&v)
             )
         }
     };
@@ -378,11 +380,14 @@ pub fn proposal(r: &mut Repo, n: usize) -> Result<String> {
         .comments
         .iter()
         .filter(|c| c.thread == ver.change)
-        .map(|c| format!("{{\"who\":{},\"text\":{},\"likes\":{},\"height\":{}}}", q(&v.pseudonym(&c.thread, &c.pseudonym)), q(&c.text), v.likes.get(&c.entry).map(|s| s.len()).unwrap_or(0), c.height))
+        .map(|c| {
+            let (file, line, at) = c.at.as_ref().map(|(ver, p, l)| (q(p), l.to_string(), q(&hex(ver)))).unwrap_or_else(|| ("null".into(), "null".into(), "null".into()));
+            format!("{{\"version\":{at},\"id\":{},\"who\":{},\"text\":{},\"likes\":{},\"height\":{},\"file\":{file},\"line\":{line},\"resolved\":{}}}", q(&format!("c:{}", &hex(&c.entry)[..8])), q(&v.pseudonym(&c.thread, &c.pseudonym)), q(&c.text), v.likes.get(&c.entry).map(|s| s.len()).unwrap_or(0), c.height, c.resolved)
+        })
         .collect();
     let base = v.main.map(|m| r.version(&m).map(|x| x.title).unwrap_or_default()).unwrap_or_default();
     Ok(format!(
-        "{{\"n\":{n},\"title\":{},\"description\":{},\"version\":{},\"full\":{},\"change\":{},\"height\":{},\"groups\":{},\"needs\":{},\"missing_write\":{},\"stale\":{},\"ready\":{ready},\"likes\":{},\"files\":{files},\"comments\":{},\"main_full\":{},\"main_title\":{},\"can_approve_as\":{},\"chain_height\":{}}}",
+        "{{\"n\":{n},\"title\":{},\"description\":{},\"version\":{},\"full\":{},\"change\":{},\"height\":{},\"groups\":{},\"needs\":{},\"missing_write\":{},\"stale\":{},\"ready\":{ready},\"likes\":{},\"files\":{files},\"comments\":{},\"main_full\":{},\"main_title\":{},\"can_approve_as\":{},\"chain_height\":{},\"checks\":{}}}",
         q(&ver.title),
         q(&ver.description),
         q(&vshort(&p.version)),
@@ -398,7 +403,8 @@ pub fn proposal(r: &mut Repo, n: usize) -> Result<String> {
         v.main.map(|m| q(&hex(&m))).unwrap_or_else(|| "null".into()),
         q(&base),
         strs(&can),
-        v.height
+        v.height,
+        checks_json(&v, &p.version)
     ))
 }
 
@@ -413,8 +419,49 @@ pub fn activity(r: &mut Repo, n: usize) -> Result<String> {
     Ok(format!("{{\"merged\":{},\"events\":{},\"height\":{}}}", arr(merged), arr(events), v.height))
 }
 
+pub fn issues(r: &mut Repo) -> Result<String> {
+    let (v, _) = crate::client::update(r)?;
+    Ok(issues_json(&v))
+}
+
+fn checks_json(v: &crate::client::View, version: &crate::store::Id) -> String {
+    arr(crate::client::check_counts(v, version).into_iter().map(|(n, pass, fail, last)| format!("{{\"name\":{},\"passed\":{pass},\"failed\":{fail},\"last\":{}}}", q(&n), q(&last))).collect())
+}
+
+fn issues_json(v: &crate::client::View) -> String {
+    let who = |a: &Option<String>| a.as_deref().map(q).unwrap_or_else(|| "null".into());
+    let rows: Vec<String> = v
+        .issues
+        .iter()
+        .rev()
+        .map(|i| {
+            let comments: Vec<String> = i.comments.iter().map(|c| format!("{{\"height\":{},\"author\":{},\"text\":{}}}", c.height, who(&c.author), q(&c.text))).collect();
+            let log: Vec<String> = i.log.iter().map(|(h, t)| format!("{{\"height\":{h},\"what\":{}}}", q(t))).collect();
+            format!(
+                "{{\"n\":{},\"title\":{},\"body\":{},\"open\":{},\"author\":{},\"height\":{},\"labels\":{},\"assignees\":{},\"links\":{},\"comments\":{},\"log\":{}}}",
+                i.n,
+                q(&i.title),
+                q(&i.body),
+                i.open,
+                who(&i.author),
+                i.height,
+                strs(&i.labels.iter().cloned().collect::<Vec<_>>()),
+                strs(&i.assignees.iter().cloned().collect::<Vec<_>>()),
+                strs(&i.links.iter().map(|l| hex(l)).collect::<Vec<_>>()),
+                arr(comments),
+                arr(log)
+            )
+        })
+        .collect();
+    arr(rows)
+}
+
 pub fn run(a: &Args) -> Result<()> {
-    match a.arg(0, "api call (state, team, proposal N, activity [N], diff PATH, filediff FROM TO PATH, history [N], changes FROM TO, file-history PATH)")? {
+    match a.arg(0, "api call (state, team, issues, proposal N, activity [N], diff PATH, filediff FROM TO PATH, history [N], changes FROM TO, file-history PATH)")? {
+        "issues" => {
+            let mut r = open_repo()?;
+            println!("{}", issues(&mut r)?);
+        }
         "team" => {
             let mut r = open_repo()?;
             println!("{}", team(&mut r)?);

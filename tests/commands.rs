@@ -4,18 +4,19 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 const SOLO: &[&str] = &[
-    "help", "version", "sbom", "bench", "ask", "practice", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "compare", "diff",
+    "help", "version", "sbom", "bench", "ask", "practice", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
     "branch", "switch", "checkout", "idea", "ideas", "combine", "merge", "conflicts", "keep", "move", "rebase", "copy-change", "cherry-pick", "reverse", "revert", "restore",
-    "discard", "undo", "ignore", "backups", "bring-back", "journal", "config", "export-git", "import-git", "recovery-code", "ui", "release", "release keygen",
+    "discard", "undo", "ignore", "backups", "bring-back", "journal", "config", "export-git", "import-git", "recovery-code", "setup", "protect", "unlock", "lock", "release", "release keygen",
     "release sign", "upgrade", "api", "api state", "api history", "api changes", "api file-history", "api diff", "assist", "assist title", "assist explain", "assist check",
     "assist file", "assist summarize", "assist catchup", "assist status", "assist prompt", "assist pull", "assist model", "assist resolve", "assist paraphrase", "ai",
     "ai status", "ai models", "ai add", "ai remove", "ai use", "ai test", "ai ask", "ai do", "ai swarm", "ai review", "ai allow", "ai deny", "ai permissions",
 ];
 
 const TEAM: &[&str] = &[
-    "host", "join", "clone", "admit", "invite", "propose", "review", "approve", "comment", "like", "sync", "push", "pull", "fetch", "update", "settings", "votes", "vote",
-    "peers", "share", "members", "access", "heads", "witness", "watch", "cover", "validate", "validators", "delegate", "password", "vote-host", "ai share", "api team",
-    "api proposal", "api activity", "api filediff",
+    "host", "join", "clone", "admit", "invite", "propose", "review", "approve", "comment", "resolve", "check", "checks", "like", "sync", "push", "pull", "fetch", "update", "settings", "votes", "vote",
+    "peers", "share", "members", "access", "heads", "witness", "watch", "validate", "validators", "delegate", "password", "vote-host", "ai share", "api team",
+    "api proposal", "api activity", "api filediff", "api issues", "issues", "issue", "issue new", "issue open", "issue comment", "issue close", "issue reopen",
+    "issue label", "issue unlabel", "issue assign", "issue unassign", "issue link", "issue edit",
 ];
 
 const LOW: &[&str] = &[
@@ -23,7 +24,7 @@ const LOW: &[&str] = &[
     "admin auditors", "audit", "audit request", "audit approve", "logout", "login", "recover",
 ];
 
-const LONG: &[&str] = &["host", "serve", "validate", "relay", "ui", "cover", "watch", "bench"];
+const LONG: &[&str] = &["host", "serve", "validate", "relay", "watch", "bench"];
 
 struct Tour {
     c: Checks,
@@ -95,7 +96,7 @@ fn every_solo_command_works() {
     t.c.section("help and information");
     for h in ["help", "--help", "-h"] {
         let o = e.run("al", ".", &[h]);
-        t.ok("help", h, &o, &["private, anonymous version control", "save", "undo"]);
+        t.ok("help", h, &o, &["code hosting your team runs", "save", "undo"]);
     }
     for v in ["version", "--version", "-V"] {
         let o = e.run("al", ".", &[v]);
@@ -147,6 +148,19 @@ fn every_solo_command_works() {
     t.ok("log", "Git's name for history", &o, &["Third"]);
     let o = e.run("al", "solo", &["show", "@", "a.txt"]);
     t.ok("show", "prints a file from a version", &o, &["three"]);
+    let o = e.run("al", "solo", &["search", "TWO"]);
+    t.ok("search", "finds text in your files", &o, &["a.txt:2: two"]);
+    let o = e.run("al", "solo", &["search", "TWO", "--case"]);
+    t.c.check("search --case matches capitals exactly", o.contains("isn't in any file"), &o);
+    let o = e.run("al", "solo", &["search", "two", "--path", "b.txt"]);
+    t.c.check("search --path looks only there", o.contains("isn't in any file"), &o);
+    let o = e.run("al", "solo", &["search", "three", "--history"]);
+    t.c.check("search --history names the save that added it", o.contains("+1") && o.contains("Third"), &o);
+    let o = e.run("al", "solo", &["search", "two", "--in-version", &first_id]);
+    t.c.check("search --in-version looks in an older version", o.contains("isn't in any file of that version"), &o);
+    let o = e.run("al", "solo", &["blame", "a.txt"]);
+    t.ok("blame", "shows which save changed each line", &o, &["First", "Second", "Third"]);
+    t.c.check("blame puts each line next to its save", o.lines().nth(1).is_some_and(|l| l.contains("Second") && l.ends_with("two")), &o);
 
     t.c.section("ideas and combining");
     let o = e.run("al", "solo", &["branch", "side"]);
@@ -237,7 +251,15 @@ fn every_solo_command_works() {
     let o = e.run("al", "solo", &["config"]);
     t.ok("config", "shows this computer's settings", &o, &["relay"]);
     let o = e.run("al", "solo", &["recovery-code"]);
-    t.ok("recovery-code", "shows the recovery code", &o, &["never share"]);
+    t.ok("recovery-code", "shows the recovery words", &o, &["Anyone who has them", "24."]);
+    let o = e.run("al", "solo", &["setup", "--status"]);
+    t.ok("setup", "says whether setup was done", &o, &["not done"]);
+    let o = e.run_input("al", "solo", &["protect"], &[], "pass-word-1\npass-word-1\n");
+    t.ok("protect", "sets a password", &o, &["your password is set"]);
+    let o = e.run_input("al", "solo", &["unlock"], &[], "pass-word-1\n");
+    t.ok("unlock", "checks the password", &o, &["the password is right"]);
+    let o = e.run("al", "solo", &["lock"]);
+    t.ok("lock", "has nothing to lock while Ehiko asks only for backups", &o, &["nothing to lock"]);
 
     t.c.section("data for editors");
     let o = e.run("al", "solo", &["api", "state"]);
@@ -268,14 +290,6 @@ fn every_solo_command_works() {
     } else {
         t.ok("import-git", "skipped: git isn't installed", "git missing", &[]);
     }
-
-    t.c.section("the browser page");
-    let port = free_port();
-    let ui = e.spawn("al", "solo", &["ui", "--no-open", "--port", &port.to_string()], "ui.log");
-    wait_listening(&format!("127.0.0.1:{port}"));
-    let o = e.read("ui.log");
-    t.ok("ui", "serves the browser page", &o, &["127.0.0.1"]);
-    e.kill(ui);
 
     t.c.section("releases and upgrades");
     let o = e.run("al", ".", &["release", "keygen", "--out", "rel.key"]);
@@ -382,6 +396,7 @@ fn every_team_command_works() {
     t.ok("host", "runs a host and prints an invite", &inv, &[a1.as_str()]);
     e.run("ann", ".", &["start", "team", "--account", "ann"]);
     e.write("team/README.md", "hello\n");
+    e.write("team/ehiko.checks", "has-readme: cat README.md || type README.md\nsays-ben: grep ben README.md || findstr ben README.md\n");
     let o = e.run("ann", "team", &["join", &inv]);
     t.ok("join", "founds the team", &o, &["you founded"]);
     let o = e.run("ben", ".", &["join", &inv, "--account", "ben", "--no-wait"]);
@@ -400,7 +415,7 @@ fn every_team_command_works() {
 
     t.c.section("proposing and reviewing");
     e.write("ben-proj/README.md", "hello\nfrom ben\n");
-    e.run("ben", "ben-proj", &["save", "Ben says hi"]);
+    e.run("ben", "ben-proj", &["save", "Ben says hi, fixes #1"]);
     let o = e.run("ben", "ben-proj", &["propose"]);
     t.ok("propose", "asks the team for review", &o, &["ehiko approve 1"]);
     let o = e.run("ann", "team", &["review"]);
@@ -409,13 +424,83 @@ fn every_team_command_works() {
     t.ok("api proposal", "describes a proposal as JSON", &o, &["Ben says hi"]);
     let o = e.run("ann", "team", &["comment", "1", "Looks good"]);
     t.ok("comment", "comments anonymously", &o, &[]);
+    let o = e.run("cid", "cid-proj", &["comment", "1", "Say", "hello", "properly", "--file", "README.md", "--line", "2"]);
+    t.c.check("comment --file --line comments on one line", o.contains("README.md:2"), &o);
+    let o = e.run("cid", "cid-proj", &["comment", "1", "Too", "far", "--file", "README.md", "--line", "99"]);
+    t.c.check("a line past the end of the file is refused", o.contains("has 2 lines"), &o);
+    let o = e.run("ann", "team", &["review"]);
+    let line_id = o.lines().find(|l| l.contains("README.md:2")).and_then(|l| l.split("[c:").nth(1)).map(|x| x[..8].to_string()).unwrap_or_default();
+    t.c.check("review shows where a line comment points", !line_id.is_empty(), &o);
+    let o = e.run("ben", "ben-proj", &["resolve", &format!("c:{line_id}")]);
+    t.ok("resolve", "marks a comment resolved", &o, &["resolved"]);
+    let o = e.run("ann", "team", &["review"]);
+    t.c.check("review shows the comment as resolved", o.lines().any(|l| l.contains("README.md:2") && l.contains("(resolved)")), &o);
+    let o = e.run("ann", "team", &["resolve", &line_id]);
+    t.c.check("resolving twice is refused", o.contains("already resolved"), &o);
+    let o = e.run("ann", "team", &["resolve", &line_id, "--reopen"]);
+    t.c.check("resolve --reopen opens it again", o.contains("reopened"), &o);
+    let o = e.run("ann", "team", &["api", "proposal", "1"]);
+    t.c.check("api proposal gives file and line of line comments", o.contains("\"file\":\"README.md\",\"line\":2"), &o);
     let o = e.run("ann", "team", &["like", "1"]);
     t.ok("like", "likes a proposal", &o, &[]);
+    let o = e.run("ben", "ben-proj", &["issue", "new", "Saving", "fails", "on", "Windows", "--body", "Steps: save twice", "--label", "bug"]);
+    t.ok("issue new", "opens an issue anonymously", &o, &["issue #1: opened", "labeled bug"]);
+    let o = e.run("cid", "cid-proj", &["issue", "open", "Docs", "typo", "--name"]);
+    t.ok("issue open", "opens an issue with a name", &o, &["issue #2: opened"]);
+    let o = e.run("ann", "team", &["issue", "comment", "1", "Same", "here"]);
+    t.ok("issue comment", "comments on an issue", &o, &["commented"]);
+    let o = e.run("ann", "team", &["issue", "label", "1", "windows,urgent"]);
+    t.ok("issue label", "adds labels", &o, &["labeled windows,urgent"]);
+    let o = e.run("ann", "team", &["issue", "unlabel", "1", "urgent"]);
+    t.ok("issue unlabel", "removes a label", &o, &["unlabeled urgent"]);
+    let o = e.run("ann", "team", &["issue", "assign", "1", "ben"]);
+    t.ok("issue assign", "assigns a member", &o, &["assigned ben"]);
+    let o = e.run("ann", "team", &["issue", "assign", "1", "nobody-here"]);
+    t.c.check("issue assign refuses people outside the team", o.contains("isn't a member"), &o);
+    let o = e.run("ann", "team", &["issue", "unassign", "1", "ben"]);
+    t.ok("issue unassign", "unassigns", &o, &["unassigned ben"]);
+    let o = e.run("ben", "ben-proj", &["issue", "link", "1", "1"]);
+    t.ok("issue link", "links a proposal", &o, &["linked to"]);
+    let o = e.run("cid", "cid-proj", &["issue", "edit", "2", "Typo", "in", "the", "guide"]);
+    t.ok("issue edit", "edits the title", &o, &["edited"]);
+    let o = e.run("cid", "cid-proj", &["issue", "close", "2", "fixed", "in", "the", "docs"]);
+    t.ok("issue close", "closes with a note", &o, &["closed"]);
+    let o = e.run("ann", "team", &["issue", "reopen", "2"]);
+    t.ok("issue reopen", "reopens", &o, &["reopened"]);
+    let o = e.run("ben", "ben-proj", &["issues"]);
+    t.ok("issues", "lists open issues", &o, &["#1", "Saving fails on Windows", "windows", "#2", "Typo in the guide"]);
+    let o = e.run("ann", "team", &["issue", "new", "Slow", "sync", "--assign", "cid", "--label", "perf"]);
+    t.c.check("a new issue can be assigned at once", o.contains("assigned to cid"), &o);
+    let o = e.run("ann", "team", &["issues", "--assigned", "cid", "--label", "perf"]);
+    t.c.check("issues can be filtered by person and label", o.contains("Slow sync") && !o.contains("Saving fails"), &o);
+    e.run("cid", "cid-proj", &["issue", "close", "3"]);
+    let o = e.run("ann", "team", &["issues", "--closed"]);
+    t.c.check("closed issues are listed on their own", o.contains("Slow sync") && !o.contains("Saving fails"), &o);
+    let o = e.run("ann", "team", &["issues", "--all"]);
+    t.c.check("--all lists every issue", o.contains("Slow sync") && o.contains("Saving fails"), &o);
+    let o = e.run("ben", "ben-proj", &["issue", "1"]);
+    t.ok("issue", "shows an issue", &o, &["opened by anonymous", "Steps: save twice", "anonymous", "Same here", "linked proposals"]);
+    let o = e.run("ben", "ben-proj", &["issue", "2"]);
+    t.c.check("a named issue shows its author", o.contains("opened by cid"), &o);
+    let o = e.run("ann", "team", &["api", "issues"]);
+    t.ok("api issues", "lists issues as JSON", &o, &["\"title\":\"Saving fails on Windows\"", "\"open\":true"]);
+    let o = e.run("cid", "cid-proj", &["check", "1"]);
+    t.c.check("check asks before running a proposal's code", o.contains("--yes"), &o);
+    let o = e.run("cid", "cid-proj", &["check", "1", "--yes"]);
+    t.ok("check", "runs the team's checks on a proposal", &o, &["#1 has-readme: passed", "#1 says-ben: passed", "reported anonymously"]);
+    let o = e.run("cid", "cid-proj", &["check", "1", "--yes", "--again"]);
+    t.c.check("a member's result counts once", o.contains("already has your result"), &o);
+    let o = e.run("ann", "team", &["checks"]);
+    t.ok("checks", "shows how each proposal did", &o, &["has-readme: 1 passed, 0 failed", "says-ben: 1 passed"]);
+    let o = e.run("ann", "team", &["review"]);
+    t.c.check("review shows check results", o.contains("checks: has-readme ✓ 1"), &o);
     let o = e.run("cid", "cid-proj", &["approve", "1"]);
     t.ok("approve", "approves anonymously", &o, &["approved anonymously"]);
     let o = e.run("ben", "ben-proj", &["sync"]);
     t.ok("sync", "brings the result back", &o, &[]);
     t.c.check("sync — main has Ben's change", e.run("ben", "ben-proj", &["history", "-n", "1"]).contains("Ben says hi"), "");
+    let o = e.run("ben", "ben-proj", &["issue", "1"]);
+    t.c.check("\"fixes #1\" closes the issue when the change reaches main", o.contains("(closed)") && o.contains("reached main"), &o);
     let o = e.run("ann", "team", &["update"]);
     t.ok("update", "fetches the latest", &o, &[]);
     let o = e.run("ann", "team", &["pull"]);
@@ -469,13 +554,6 @@ fn every_team_command_works() {
     let o = wait_log(&e, "watch.log", "in sync", 20);
     t.ok("watch", "keeps the project in sync", &o, &["in sync"]);
     e.kill(w);
-    let cv = e.spawn("ben", "ben-proj", &["cover", "--every", "1s"], "cover.log");
-    std::thread::sleep(Duration::from_millis(1500));
-    e.write("ben-proj/cover.txt", "sent under cover\n");
-    e.run("ben", "ben-proj", &["record", "Under cover"]);
-    let o = e.run("ben", "ben-proj", &["propose"]);
-    t.ok("cover", "sends actions with cover traffic", &o, &["queued"]);
-    e.kill(cv);
     let va = format!("127.0.0.1:{}", free_port());
     let val = e.spawn("ann", "team", &["validate", "--listen", &va, "--block-ms", "400"], "val.log");
     wait_listening(&va);
@@ -637,6 +715,7 @@ fn all_commands() -> BTreeSet<String> {
         ("admin", "src/netcli.rs", "fn cmd_admin("),
         ("audit", "src/netcli.rs", "fn cmd_audit("),
         ("release", "src/upgrade.rs", "pub fn release("),
+        ("issue", "src/issues.rs", "pub fn issue_cmd("),
     ] {
         for sub in arms(&source(file), start) {
             all.insert(format!("{prefix} {sub}"));

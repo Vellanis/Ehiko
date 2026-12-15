@@ -1,22 +1,22 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/banner-light.png" alt="Ehiko: private, anonymous version control" width="100%">
+  <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/banner-light.png" alt="Ehiko: code hosting your team runs" width="100%">
 </p>
 
-Ehiko is version control for teams that want privacy. It keeps the history of your files, encrypts them, and lets teammates review changes anonymously. This extension brings Ehiko into VS Code, so you can save, review and work with a team without opening a terminal.
+Ehiko is code hosting that your team runs itself. It keeps the history of your code on your own computers, and teammates review changes, track issues and run checks anonymously. This extension brings Ehiko into VS Code, so you can save, review and work with a team without opening a terminal.
 
 ## What it's for
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/encrypted.png" width="32" alt=""><br>
-      <b>Private history</b><br>
-      Keep versions of your files on a host that stores them only in encrypted form.
+      <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/hosted.png" width="32" alt=""><br>
+      <b>Your own hosting</b><br>
+      Your team hosts its code on its own computers, with history stored compressed.
     </td>
     <td width="33%" valign="top">
       <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/anonymous.png" width="32" alt=""><br>
       <b>Anonymous reviews</b><br>
-      Approve and comment on changes anonymously.
+      Approve, comment on lines, open issues and report test results anonymously.
     </td>
     <td width="33%" valign="top">
       <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/icons/rules.png" width="32" alt=""><br>
@@ -37,24 +37,28 @@ Click the **E** icon in the activity bar to open Ehiko. Type what you changed an
 ## How it works
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/how-it-works-light.png" alt="You save a change, the host keeps it encrypted, and the team approves it" width="100%">
+  <img src="https://raw.githubusercontent.com/Vellanis/Ehiko/main/docs/assets/how-it-works-light.png" alt="You save a change, your team hosts it, and the team approves it" width="100%">
 </p>
 
-Your change is encrypted on your computer. The host stores it in encrypted form. Teammates approve it anonymously, and members' computers check the team's rules. The [how it works](https://github.com/Vellanis/Ehiko/blob/main/docs/HOW_IT_WORKS.md) page explains the details.
+You save a change on your computer. A computer your team runs stores it, compressed. Teammates approve it anonymously, and members' computers check the team's rules. The [how it works](https://github.com/Vellanis/Ehiko/blob/main/docs/HOW_IT_WORKS.md) page explains the details.
 
-## What the host can see
+## Reviews, issues and checks
 
-The host stores your files, file names, save messages, comments and votes in encrypted form, and it does not learn which member did what. While VS Code is open, the extension sends a small encrypted message every 5 minutes, and your shared changes, approvals and comments take the place of these messages. Large saves go out in equal pieces. This hides when you work and how big your saves are, but a shared change can take around 5 minutes to reach your team. You can change the pace or turn this off with the **Cover Traffic** settings.
+The Reviews view lists proposals with their approvals and check results. Open a proposal's changes and click the plus next to a line to comment on it, or resolve a thread when it's done. **Run checks** runs the team's tests from `ehiko.checks` on a proposal and posts the result without your name. The Issues view lists the team's issues, and you can open, comment on and close them from there.
 
-The host can still see when your editor is open, your network address, the time of team changes such as joins and votes, and the total size of the history. The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page lists the rest.
+## Who can see what
 
-The team keys and all connections also use ML-KEM, a method designed to resist future quantum computers, and connection keys are replaced every few minutes. If the host goes offline, the team can let validators carry on, or let a backup host it chose take over on its own.
+Code is stored plain and compressed. The host gives it only to team members, and people outside the team see only names and votes. Approvals, comments, issues and check results carry no names, and your changes go out through a teammate's computer when one is online. The [limitations](https://github.com/Vellanis/Ehiko/blob/main/docs/LIMITATIONS.md) page lists what Ehiko doesn't hide.
+
+If the host goes offline, the team can let validators carry on, let a backup host take over, or vote to run with no host at all.
 
 ## Get started
 
 Download the Ehiko program from the [releases page](https://github.com/Vellanis/Ehiko/releases/latest), or build it from source as the [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and share the code it copies.
 
-If a project folder is deleted by accident, open an empty folder in the same place and click **Start a project here**. Ehiko offers to bring the project back from its backup. Ehiko also hides its own files from Git.
+If a project folder is deleted by accident, open an empty folder in the same place and click **Start a project here**. Ehiko offers to bring the project back from its backup, with the unsaved edits it had. Ehiko also hides its own files from Git.
+
+The first time, the extension offers **Set up**, which opens Ehiko's setup in a terminal. There you choose a password, write down your 24 recovery words and pick where backups go, such as a USB stick. If you choose to unlock once per session, the extension asks for your password when Ehiko is locked. **ehiko: Lock now** locks it again.
 
 ## Learn more
 

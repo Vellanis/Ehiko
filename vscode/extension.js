@@ -7,6 +7,8 @@ const dl = require("./download");
 let storageDir = null;
 const { WorkView } = require("./work");
 const { AssistView } = require("./assistant");
+const lock = require("./lock");
+const review = require("./review");
 let assistView = null;
 let workView = null;
 let missingFlag = false;
@@ -91,7 +93,29 @@ function whichEhiko() {
   });
 }
 
+const locking = lock.create({
+  runRaw,
+  home: () => require("os").homedir(),
+  ask: prompt => vscode.window.showInputBox({ prompt, password: true, ignoreFocusOut: true }),
+  notify: (what, out) => {
+    if (!statusItems.lock) return;
+    if (what === "unlocked") {
+      statusItems.lock.hide();
+      vscode.window.setStatusBarMessage(`$(unlock) ${firstLine(out, "Ehiko is unlocked")}`, 6000);
+      refreshAll(true);
+    } else if (what === "dismissed") {
+      statusItems.lock.show();
+    } else {
+      vscode.window.showErrorMessage(firstLine(out.replace(/^ehiko:\s*/, ""), "Couldn't unlock Ehiko."));
+    }
+  }
+});
+
 function run(cwd, args, env) {
+  return locking.run(cwd, args, env);
+}
+
+function runRaw(cwd, args, env) {
   return new Promise(resolve => {
     let child;
     try {
@@ -288,7 +312,6 @@ const trees = {};
 
 async function refreshAll(offline) {
   await Promise.all(projects.map(p => p.refresh(offline)));
-  syncCover();
   const p = pick();
   await setContext("ehiko.hasProject", projects.length > 0);
   await setContext("ehiko.hasTeam", !!(p && p.state && p.state.team));
@@ -439,7 +462,8 @@ async function reviewsChildren(e) {
     return t.proposals.map(x => {
       const st = proposalStatus(x);
       const talk = t.comments.filter(c => c.thread === x.change).length;
-      const extra = [talk ? `${talk} comment${talk === 1 ? "" : "s"}` : "", x.likes ? `${x.likes} like${x.likes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+      const checks = (x.checks || []).map(c => c.failed ? `✗ ${c.name}` : `✓ ${c.name}`).join(" ");
+      const extra = [checks, talk ? `${talk} comment${talk === 1 ? "" : "s"}` : "", x.likes ? `${x.likes} like${x.likes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
       return new Item(`#${x.n} ${x.title}`, {
         collapsible: vscode.TreeItemCollapsibleState.Collapsed,
         description: st.text + (extra ? ` · ${extra}` : ""),
@@ -488,6 +512,52 @@ async function ideasChildren(e) {
   }));
 }
 
+function issueIcon(x) {
+  return x.open ? new vscode.ThemeIcon("issues", new vscode.ThemeColor("charts.green")) : new vscode.ThemeIcon("issue-closed", new vscode.ThemeColor("charts.purple"));
+}
+
+function issueItem(x) {
+  const bits = [x.labels.join(", "), x.assignees.length ? `→ ${x.assignees.join(", ")}` : "", x.comments.length ? `${x.comments.length} comment${x.comments.length === 1 ? "" : "s"}` : ""].filter(Boolean);
+  return new Item(`#${x.n} ${x.title}`, {
+    collapsible: vscode.TreeItemCollapsibleState.Collapsed,
+    description: bits.join(" · "),
+    tooltip: new vscode.MarkdownString(`**#${x.n} ${x.title}**\n\n${x.open ? "open" : "closed"} · opened by ${x.author || "anonymous"}\n\n${x.body || ""}`),
+    icon: issueIcon(x),
+    contextValue: x.open ? "issueOpen" : "issueClosed",
+    props: { issue: x }
+  });
+}
+
+async function issuesChildren(e) {
+  const p = pick();
+  if (!p || !p.state || !p.state.team) return [];
+  const list = p.state.team.issues || [];
+  if (!e) {
+    const open = list.filter(x => x.open).map(issueItem);
+    const closed = list.filter(x => !x.open);
+    if (closed.length) open.push(new Item(`Closed (${closed.length})`, { collapsible: vscode.TreeItemCollapsibleState.Collapsed, icon: "archive", props: { closedGroup: closed } }));
+    return open;
+  }
+  if (e.closedGroup) return e.closedGroup.map(issueItem);
+  if (e.issue) {
+    const x = e.issue;
+    const rows = [];
+    if (x.body && x.body.trim()) rows.push(new Item(x.body.trim().split("\n")[0], { icon: "note", tooltip: x.body }));
+    for (const c of x.comments) rows.push(new Item(c.text, { description: c.author || "anonymous", icon: "comment", tooltip: `${c.author || "anonymous"}: ${c.text}` }));
+    if (!rows.length) rows.push(new Item("No comments yet", { icon: "info" }));
+    return rows;
+  }
+  return [];
+}
+
+async function issueArgs(arg) {
+  const p = pick(arg);
+  if (arg && arg.issue) return { p, n: arg.issue.n, title: arg.issue.title };
+  const list = (p && p.state && p.state.team && p.state.team.issues) || [];
+  const pickd = await vscode.window.showQuickPick(list.filter(x => x.open).map(x => ({ label: `#${x.n} ${x.title}`, n: x.n, title: x.title })), { placeHolder: "Which issue?" });
+  return pickd ? { p, n: pickd.n, title: pickd.title } : null;
+}
+
 async function teamChildren(e) {
   const p = pick();
   if (!p || !p.state) return [];
@@ -532,17 +602,34 @@ function sameDir(a, b) {
   return norm(a) === norm(b);
 }
 
+function backupFolder() {
+  try {
+    const line = fs.readFileSync(path.join(identityHome(), "config"), "utf8").split(/\r?\n/).find(l => l.startsWith("backup-folder="));
+    const v = line ? line.slice("backup-folder=".length).trim() : "";
+    return v && v !== "off" ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function backups() {
-  const dir = path.join(identityHome(), "backups");
-  let names = [];
-  try { names = fs.readdirSync(dir); } catch (e) { return []; }
+  const places = [{ dir: path.join(identityHome(), "backups"), from: null }];
+  const folder = backupFolder();
+  if (folder) places.push({ dir: path.join(folder, "ehiko-backups"), from: folder });
   const out = [];
-  for (const key of names) {
-    let text;
-    try { text = fs.readFileSync(path.join(dir, key, "info"), "utf8"); } catch (e) { continue; }
-    const get = k => { const m = text.split(/\r?\n/).find(l => l.startsWith(k + "=")); return m ? m.slice(k.length + 1) : ""; };
-    if (!get("origin")) continue;
-    out.push({ key, origin: get("origin"), name: get("name") || key, time: Number(get("time")) || 0 });
+  for (const place of places) {
+    let names = [];
+    try { names = fs.readdirSync(place.dir); } catch (e) { continue; }
+    for (const key of names) {
+      let text;
+      try { text = fs.readFileSync(path.join(place.dir, key, "info"), "utf8"); } catch (e) { continue; }
+      const get = k => { const m = text.split(/\r?\n/).find(l => l.startsWith(k + "=")); return m ? m.slice(k.length + 1) : ""; };
+      if (!get("origin")) continue;
+      const b = { key, origin: get("origin"), name: get("name") || key, time: Number(get("time")) || 0, from: place.from };
+      const same = out.findIndex(x => x.key === key);
+      if (same < 0) out.push(b);
+      else if (out[same].time < b.time) out[same] = b;
+    }
   }
   return out.sort((a, b) => b.time - a.time);
 }
@@ -560,7 +647,7 @@ function hasProject(dir) {
 }
 
 async function bringBack(b, into) {
-  const r = await run(require("os").homedir(), ["bring-back", b.key, "--into", into]);
+  const r = await run(require("os").homedir(), ["bring-back", b.key, "--into", into, ...(b.from ? ["--from", b.from] : [])]);
   output.appendLine(r.out.trimEnd());
   if (!r.ok) {
     vscode.window.showErrorMessage(firstLine(r.out.replace(/^ehiko:\s*/, ""), "Couldn't bring the project back."));
@@ -575,6 +662,15 @@ async function bringBack(b, into) {
     if (a) vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(into));
   }
   return true;
+}
+
+async function offerSetup(context) {
+  if (context.globalState.get("ehiko.setupOffered")) return;
+  const r = await runRaw(require("os").homedir(), ["setup", "--status"]);
+  if (!r.ok || r.stdout.trim() !== "not done") return;
+  const a = await vscode.window.showInformationMessage("Set up Ehiko: choose a password, write down your recovery words and pick where backups go.", "Set up", "Later", "Don't ask again");
+  if (a === "Set up") vscode.commands.executeCommand("ehiko.setup");
+  if (a === "Set up" || a === "Don't ask again") context.globalState.update("ehiko.setupOffered", true);
 }
 
 async function bringBackFlow() {
@@ -877,8 +973,14 @@ function activate(context) {
   statusItems.flow = vscode.window.createStatusBarItem("ehiko.flow", vscode.StatusBarAlignment.Left, 50);
   statusItems.flow.name = "ehiko workflow";
   statusItems.flow.command = "ehiko.dashboard";
-  context.subscriptions.push(statusItems.sync, statusItems.reviews, statusItems.team, statusItems.flow);
+  statusItems.lock = vscode.window.createStatusBarItem("ehiko.lock", vscode.StatusBarAlignment.Left, 51);
+  statusItems.lock.name = "ehiko locked";
+  statusItems.lock.text = "$(lock) ehiko locked";
+  statusItems.lock.tooltip = "Click to type your password and unlock Ehiko";
+  statusItems.lock.command = "ehiko.unlock";
+  context.subscriptions.push(statusItems.sync, statusItems.reviews, statusItems.team, statusItems.flow, statusItems.lock);
   panels.init({ act, json, run, openVersionDiff, openManyDiffs });
+  review.init(context, { act, json, projects: () => projects });
 
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider("ehiko", {
     async provideTextDocumentContent(uri) {
@@ -897,6 +999,7 @@ function activate(context) {
   trees.reviews = new Tree("ehiko.reviews", reviewsChildren);
   trees.ideas = new Tree("ehiko.ideas", ideasChildren);
   trees.team = new Tree("ehiko.team", teamChildren);
+  trees.issues = new Tree("ehiko.issues", issuesChildren);
 
   const cmd = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   cmd("ehiko.refresh", async () => { await discover(); sendGraph(); });
@@ -976,7 +1079,6 @@ function activate(context) {
   });
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration("ehiko.palette") || e.affectsConfiguration("ehiko.accentColor") || e.affectsConfiguration("ehiko.teamColor")) pushPalette();
-    if (e.affectsConfiguration("ehiko.coverTraffic") || e.affectsConfiguration("ehiko.coverMinutes")) syncCover();
   }));
   cmd("ehiko.moreActions", async () => {
     const p = pick();
@@ -1108,6 +1210,34 @@ function activate(context) {
     const text = await vscode.window.showInputBox({ prompt: `Comment on #${arg.proposal.n} ${arg.proposal.title} — posted without your name`, ignoreFocusOut: true });
     if (text && text.trim()) act(pick(arg), ["comment", String(arg.proposal.n), text.trim()], "Commenting");
   });
+  cmd("ehiko.runChecks", async arg => {
+    if (!arg || !arg.proposal) return;
+    const go = await vscode.window.showWarningMessage(`Run the team's checks on #${arg.proposal.n}? This runs the proposal's code on this computer. The result is posted without your name.`, { modal: true }, "Run checks");
+    if (go === "Run checks") act(pick(arg), ["check", String(arg.proposal.n), "--yes"], "Running checks");
+  });
+  cmd("ehiko.newIssue", async arg => {
+    const p = pick(arg);
+    const title = await vscode.window.showInputBox({ prompt: "Issue title — posted without your name", placeHolder: "Saving fails on Windows", ignoreFocusOut: true });
+    if (!title || !title.trim()) return;
+    const body = await vscode.window.showInputBox({ prompt: "Details (optional)", ignoreFocusOut: true });
+    const args = ["issue", "new", title.trim()];
+    if (body && body.trim()) args.push("--body", body.trim());
+    act(p, args, "Opening the issue");
+  });
+  cmd("ehiko.issueComment", async arg => {
+    const it = await issueArgs(arg);
+    if (!it) return;
+    const text = await vscode.window.showInputBox({ prompt: `Comment on #${it.n} ${it.title} — posted without your name`, ignoreFocusOut: true });
+    if (text && text.trim()) act(it.p, ["issue", "comment", String(it.n), text.trim()], "Commenting");
+  });
+  cmd("ehiko.closeIssue", async arg => {
+    const it = await issueArgs(arg);
+    if (it) act(it.p, ["issue", "close", String(it.n)], "Closing the issue");
+  });
+  cmd("ehiko.reopenIssue", async arg => {
+    const it = arg && arg.issue ? { p: pick(arg), n: arg.issue.n } : null;
+    if (it) act(it.p, ["issue", "reopen", String(it.n)], "Reopening the issue");
+  });
   cmd("ehiko.openProposal", async arg => {
     const p = pick(arg);
     const t = p.state.team;
@@ -1198,13 +1328,24 @@ function activate(context) {
       if (!s.ok) return;
     }
     const next = c.preset === "just-me" ? ["Open Source Control"] : ["Invite teammates", "Later"];
-    vscode.window.showInformationMessage("Your encrypted ehiko project is ready.", ...next).then(a => {
+    vscode.window.showInformationMessage("Your ehiko project is ready.", ...next).then(a => {
       if (a === "Invite teammates") vscode.commands.executeCommand("ehiko.invite");
       if (a === "Open Source Control") vscode.commands.executeCommand("workbench.view.scm");
     });
   });
   cmd("ehiko.joinTeam", joinFlow);
   cmd("ehiko.bringBack", bringBackFlow);
+  cmd("ehiko.unlock", () => locking.unlock(true));
+  cmd("ehiko.lock", async () => {
+    const r = await runRaw(require("os").homedir(), ["lock"]);
+    vscode.window.setStatusBarMessage(`$(lock) ${firstLine(r.out, "locked")}`, 6000);
+  });
+  cmd("ehiko.setup", () => {
+    const t = vscode.window.createTerminal({ name: "Ehiko setup" });
+    t.show();
+    t.sendText(`${JSON.stringify(exe())} setup`);
+  });
+  offerSetup(context);
   cmd("ehiko.practice", async () => {
     const where = folderForNew();
     if (!where) return;
@@ -1319,51 +1460,6 @@ function activate(context) {
   checkInstalled().then(ok => { if (ok) discover(); });
 }
 
-const covers = new Map();
-
-function coverMinutes() {
-  return Math.max(1, Number(cfg("coverMinutes")) || 5);
-}
-
-function syncCover() {
-  const on = cfg("coverTraffic") !== false;
-  const every = `${coverMinutes()}m`;
-  for (const [root, c] of covers) {
-    const p = projects.find(x => x.root === root);
-    const wanted = on && p && p.state && p.state.team;
-    if (c.child && (!wanted || c.every !== every)) {
-      c.child.kill();
-      covers.delete(root);
-    }
-  }
-  if (!on) return;
-  for (const p of projects) {
-    if (!p.state || !p.state.team) continue;
-    const c = covers.get(p.root);
-    if (c && (c.child || Date.now() - c.ended < 60000)) continue;
-    let child;
-    try {
-      child = cp.spawn(exe(), ["cover", "--every", every], { cwd: p.root, env: { ...process.env, EHIKO_INTERACTIVE: "0" }, stdio: "ignore", windowsHide: true });
-    } catch (e) {
-      covers.set(p.root, { child: null, every, ended: Date.now() });
-      continue;
-    }
-    const entry = { child, every, ended: 0 };
-    covers.set(p.root, entry);
-    const done = () => {
-      if (entry.child) {
-        entry.child = null;
-        entry.ended = Date.now();
-      }
-    };
-    child.on("exit", done);
-    child.on("error", done);
-  }
-}
-
-function deactivate() {
-  for (const c of covers.values()) if (c.child) c.child.kill();
-  covers.clear();
-}
+function deactivate() {}
 
 module.exports = { activate, deactivate, _test: { graphHtml, firstLine } };

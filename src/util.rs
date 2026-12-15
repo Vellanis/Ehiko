@@ -234,3 +234,63 @@ pub fn private_std_handles() {
 
 #[cfg(not(windows))]
 pub fn private_std_handles() {}
+
+static SPINNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub struct Spinner {
+    stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+pub fn spin(message: &str) -> Spinner {
+    use std::io::IsTerminal;
+    use std::sync::atomic::Ordering;
+    let off = Spinner { stop: None, handle: None };
+    let wanted = std::io::stderr().is_terminal() && std::env::var("EHIKO_NO_SPINNER").is_err();
+    if !wanted || SPINNING.swap(true, Ordering::SeqCst) {
+        return off;
+    }
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = stop.clone();
+    let message = message.to_string();
+    let handle = std::thread::spawn(move || {
+        use std::io::Write;
+        let frames: &[&str] = if cfg!(windows) { &["|", "/", "-", "\\"] } else { &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] };
+        let start = std::time::Instant::now();
+        let mut drawn = false;
+        let mut i = 0;
+        while !flag.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            if start.elapsed() < std::time::Duration::from_millis(350) || flag.load(Ordering::SeqCst) {
+                continue;
+            }
+            let mut e = std::io::stderr().lock();
+            let _ = write!(e, "\r{} {message}", frames[i % frames.len()]);
+            let _ = e.flush();
+            drawn = true;
+            i += 1;
+        }
+        if drawn {
+            let mut e = std::io::stderr().lock();
+            let _ = write!(e, "\r{}\r", " ".repeat(message.chars().count() + 3));
+            let _ = e.flush();
+        }
+    });
+    Spinner { stop: Some(stop), handle: Some(handle) }
+}
+
+impl Spinner {
+    pub fn done(self) {}
+}
+
+impl Drop for Spinner {
+    fn drop(&mut self) {
+        if let Some(s) = self.stop.take() {
+            s.store(true, std::sync::atomic::Ordering::SeqCst);
+            if let Some(h) = self.handle.take() {
+                let _ = h.join();
+            }
+            SPINNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}

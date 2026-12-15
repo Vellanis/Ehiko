@@ -4,33 +4,32 @@ This page lists what Ehiko does not do yet and where its protection ends. Please
 
 ## Ehiko has not been audited
 
-Ehiko is an early prototype. Its cryptography is written from the published specifications and checked against official test vectors, but no independent expert has reviewed it. Please do not use it for real secrets yet.
+Ehiko is an early prototype. Its cryptography is written from the published specifications and checked against official test vectors, but no independent expert has reviewed it. Please don't rely on it for sensitive code yet.
 
 The validator mode is the newest part and needs review most of all. It is tested against crashed validators, fallbacks and forged certificates, but not yet against a validator that misbehaves on purpose on a real network, and it has not been checked against a formal model.
 
+## Your code is readable
+
+Code, file names, save messages, comments, issues and check results are stored plain and compressed. The team's hosts, validators, mirrors and backups can read them, and so can anyone who gets a copy of those files. Connections aren't encrypted, so your network provider can read what you send and receive.
+
+The host gives code only to team members. Removed members stop getting new work, but they keep what they already downloaded.
+
 ## Quantum computers
 
-ML-KEM protects the team keys and the connections, but not the anonymity proofs or the signatures. A large quantum computer could someday link recorded anonymous proofs to the members who made them, and forge signatures. History written before all members published an ML-KEM key stays protected only by elliptic-curve encryption. ML-KEM in Ehiko matches OpenSSL's results, but like the rest of the cryptography, it has not been audited.
+Signatures and anonymity proofs use elliptic curves. A large quantum computer could someday link recorded anonymous proofs to the members who made them, and forge signatures. The auditor key shares also use ML-KEM, which matches OpenSSL's results but, like the rest of the cryptography, has not been audited.
 
 ## What anonymity does not hide
 
 - Anonymity is weak in small teams. In a team of three, an anonymous approval narrows things down a lot. It works better with about twenty members or more.
 - Writing style can give you away. `ehiko assist paraphrase` can rewrite a comment to help with this.
-- Cover traffic runs while VS Code is open or while `ehiko cover` runs. The host can see when it runs, so it learns when your editor is open, but not when you work within that time.
-- Without cover traffic, the host learns when you act and roughly how big each save is.
-- Teammates should use the same cover interval, because a different pace can help tell members apart.
-- Joining, inviting, team votes and key changes are signed and go out right away, so the host sees when they happen.
-- The host sees each member's network address unless the team uses a relay. It also sees how much encrypted data the team stores in total.
-- The extension checks the host on a fixed timer. Commands you run in the terminal contact the host when you run them, unless cover traffic queues them.
+- The host and your network provider see when you send something and how big it is.
+- Changes go out through a teammate's computer when one is online, so the host doesn't learn your network address. That teammate sees it instead. With no teammate online, changes go straight to the host.
+- Reading the team's history is signed with your key, so the host knows which member reads and when.
+- Joining, inviting, team votes and validator addresses are signed with names.
+- The extension checks the host on a fixed timer. Commands you run in the terminal contact the host when you run them.
 - Peers in the peer network see each other's IP addresses.
 - When the team uses validators, they see the network address your changes come from, unless you use a relay.
 - A host that only some members can't reach can still be voted out by backup votes, if enough of those members vote.
-
-## Cover traffic is slower
-
-With cover traffic, a shared change waits for the next cover message, which is up to 5 minutes at the default pace. A large save goes out one piece per message. A save of 100 KB needs about seven pieces, which takes about half an hour. A first upload of a big project can take days. Adding `--now` to a command sends it right away, and then the host sees when you sent it and roughly how big it is.
-
-Cover messages are stored in the history. At the default pace, that is about 5 MB a day for each member while cover traffic runs.
 
 ## What the host can still do
 
@@ -40,9 +39,18 @@ Cover messages are stored in the history. At the default pace, that is about 5 M
 
 ## Trust inside the team
 
-Admins and the members who decide team changes hand out the team keys to new members. A dishonest one could hand out wrong keys. Requiring several votes for team changes, with `ehiko settings votes-needed N`, reduces this risk.
+Admins and the members who decide team changes let people in. Requiring several votes for team changes, with `ehiko settings votes-needed N`, means one dishonest admin can't add someone alone.
+
+Check results are reports from members. A member could report a false result, so look at how many members passed or failed a check before you approve.
 
 If one person holds a third or more of all votes in validator mode and then disappears, the team can't agree on new blocks or even fall back to the host until that person returns or the others change the votes.
+
+## Teams without a host
+
+- The team only moves forward while validators holding more than two thirds of the votes are online. In a team of three that means two computers.
+- Validators see the network addresses of members who send to them, unless a teammate's computer passes the change on. `hide-sender` does this and is on by default.
+- Short invite codes need a relay. On their own network, newcomers use the full `ehiko join` line from `ehiko invite`.
+- Logging in with a host password needs a host, so members use their recovery words on a new computer.
 
 ## Networking
 
@@ -55,17 +63,29 @@ If one person holds a third or more of all votes in validator mode and then disa
 
 Anonymous proofs grow by 64 bytes for each member, which is fine for teams of up to a few hundred people.
 
+## Checks
+
+`ehiko check` runs a proposal's code on your computer, outside any sandbox. Only run checks on proposals from people you trust, or on a computer set aside for it. Checks show results before voting but don't block a merge yet.
+
 ## The assistant
 
 - Commands you allow the assistant to run, such as tests, run with your own rights on a copy of your files. They are not in a sandbox, so only allow commands you would run yourself.
-- A model on another computer, or one a teammate shares, sees the questions and code you send it. Shared models are encrypted on the way and limited to team members.
+- A model on another computer, or one a teammate shares, sees the questions and code you send it. Shared models are limited to team members.
 - Ehiko speaks plain HTTP to model servers, so cloud models need a local gateway.
 - Small models follow the step-by-step format less reliably. A larger model gives better results for `ehiko ai do` and `ehiko ai swarm`.
 
 ## Backups
 
-- Ehiko keeps an encrypted backup of each project next to your identity, so deleting a project folder does not remove its history from the computer. To remove it completely, also delete its folder under `backups`, or set `EHIKO_BACKUP=off` before you start.
-- The backup is on the same computer, so it does not help if the disk fails. A team host or a teammate's copy covers that.
+- Ehiko keeps a compressed backup of each project, so deleting a project folder does not remove its history from the computer. To remove it completely, also delete its folder under `backups`, or set `EHIKO_BACKUP=off` before you start.
+- A backup on the same computer does not help if the disk fails. Choose a second place with `ehiko config backup-folder`.
+- Unsaved edits are in the backup as they were the last time Ehiko ran in the project, at most 10 minutes apart. Edits made since then are not.
+- Backups hold your code in plain form. Bringing one back as yourself needs your password or recovery words, but anyone with the backup folder can read the code in it.
+
+## Your password
+
+- While Ehiko is unlocked in `session` mode, the key sits in a session file protected like the identity file was before: by your user account, and by Windows on Windows. On Linux it is kept in the session folder that empties when you log out, if your system has one.
+- In `restore` mode, the key on this computer is protected by your user account, as before. The password protects the copy of your key that goes with your backups.
+- The password is stretched with Argon2id, which makes guessing slow. A short or common password can still be guessed.
 
 ## Git
 
@@ -83,4 +103,6 @@ Ehiko can bring in a Git history and write a Git copy back out, but it does not 
 - A file system watcher. Ehiko still checks all files to find changes.
 - Faster code paths for BLAKE3 on ARM processors and with AVX-512.
 - A complaint round in the auditor key generation.
-- Signed release manifests for every release. `ehiko upgrade` and the extension's download button only work with a release signed with the Ehiko release key.
+- Checks that a proposal must pass before it can reach main.
+- Proposals from one team to another, like pull requests between forks.
+- Signed release manifests for each release. `ehiko upgrade` and the extension's download button only work with a release signed with the Ehiko release key.

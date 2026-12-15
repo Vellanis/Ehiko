@@ -1,9 +1,9 @@
-use crate::crypto::{blake3, rng, seal};
+use crate::crypto::{blake3, rng};
 use crate::identity::Identity;
 use crate::store::objects::{build_tree, flatten, MODE_FILE};
 #[cfg(unix)]
 use crate::store::objects::MODE_EXEC;
-use crate::store::{Flat, Id, Keyring, ObjectStore, Version};
+use crate::store::{Flat, Id, ObjectStore, Version};
 use crate::util::{hex, Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -261,12 +261,14 @@ pub struct Repo {
     pub store: ObjectStore,
     pub state: State,
     pub id: Identity,
-    local_key: [u8; 32],
 }
+
+const FORMAT: &str = "format";
+const FORMAT_TEXT: &[u8] = b"ehiko plain 1\n";
 
 pub fn is_project(dir: &Path) -> bool {
     let dot = dir.join(DOT);
-    if !dot.join("keyring").is_file() {
+    if !dot.join(FORMAT).is_file() && !dot.join("keyring").is_file() {
         return false;
     }
     let home = crate::identity::home();
@@ -290,7 +292,7 @@ pub fn find_root(start: &Path) -> Result<PathBuf> {
 
 pub fn make_room(root: &Path) -> Result<()> {
     let dot = root.join(DOT);
-    if dot.join("keyring").is_file() {
+    if dot.join(FORMAT).is_file() || dot.join("keyring").is_file() {
         bail!("this folder is already an ehiko project");
     }
     if !dot.exists() {
@@ -379,79 +381,77 @@ pub fn hide_from_git(root: &Path) {
     let _ = fs::write(&exclude, out);
 }
 
+fn check_format(dot: &Path) -> Result<()> {
+    match fs::read(dot.join(FORMAT)) {
+        Ok(b) if b == FORMAT_TEXT => Ok(()),
+        Ok(_) => bail!("this project was made by a newer ehiko; run `ehiko upgrade`"),
+        Err(_) => bail!("this project was made by ehiko 0.14 or older, which encrypted its files. Open it with 0.14, run `ehiko export-git`, then run `ehiko import-git` with this version"),
+    }
+}
+
 impl Repo {
-    pub fn create(root: &Path, id: Identity, keys: Keyring) -> Result<Repo> {
+    pub fn create(root: &Path, id: Identity) -> Result<Repo> {
         let dot = root.join(DOT);
         make_room(root)?;
         fs::create_dir_all(dot.join("objects"))?;
-        let sealed = seal::seal(&id.point(), b"ehiko keyring", &keys.encode());
-        fs::write(dot.join("keyring"), sealed)?;
-        let local_key = keys.local_key();
-        let store = ObjectStore::open(&dot.join("objects"), keys)?;
+        fs::write(dot.join(FORMAT), FORMAT_TEXT)?;
+        let store = ObjectStore::open(&dot.join("objects"))?;
         let state = State { current: "main".into(), ..Default::default() };
-        let r = Repo { root: root.canonicalize()?, dot, store, state, id, local_key };
+        crate::net::set_reader(&id.key);
+        let r = Repo { root: root.canonicalize()?, dot, store, state, id };
         hide_from_git(&r.root);
         r.save()?;
-        r.write_secret("oplog", &enc_ops(&[]))?;
+        r.write_local("oplog", &enc_ops(&[]))?;
         Ok(r)
     }
 
     pub fn open(start: &Path, id: Identity) -> Result<Repo> {
         let root = find_root(start)?;
         let dot = root.join(DOT);
+        check_format(&dot)?;
         hide_from_git(&root);
-        let sealed = fs::read(dot.join("keyring"))?;
-        let (kb, _) = seal::open(&id.secret(), b"ehiko keyring", &sealed)
-            .map_err(|_| err!("this project's keys are sealed to a different identity (logged in as '{}')", id.account))?;
-        let keys = Keyring::decode(&kb)?;
-        let local_key = keys.local_key();
-        let store = ObjectStore::open(&dot.join("objects"), keys)?;
-        let mut r = Repo { root, dot, store, state: State::default(), id, local_key };
-        r.state = State::decode(&r.read_secret("state")?)?;
+        let store = ObjectStore::open(&dot.join("objects"))?;
+        crate::net::set_reader(&id.key);
+        let mut r = Repo { root, dot, store, state: State::default(), id };
+        r.state = State::decode(&r.read_local("state")?)?;
         Ok(r)
     }
 
-    pub fn save_keyring(&self) -> Result<()> {
-        let sealed = seal::seal(&self.id.point(), b"ehiko keyring", &self.store.keys.encode());
-        replace_file(&self.dot.join("keyring"), &sealed)
+    pub fn read_local(&self, name: &str) -> Result<Vec<u8>> {
+        fs::read(self.dot.join(name)).map_err(|_| err!("missing {name}"))
     }
 
-    pub fn read_secret(&self, name: &str) -> Result<Vec<u8>> {
-        let b = fs::read(self.dot.join(name)).map_err(|_| err!("missing {name}"))?;
-        seal::sym_open(&self.local_key, name.as_bytes(), &b)
+    pub fn read_local_opt(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        if self.dot.join(name).exists() { Ok(Some(self.read_local(name)?)) } else { Ok(None) }
     }
 
-    pub fn read_secret_opt(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        if self.dot.join(name).exists() { Ok(Some(self.read_secret(name)?)) } else { Ok(None) }
-    }
-
-    pub fn write_secret(&self, name: &str, data: &[u8]) -> Result<()> {
-        replace_file(&self.dot.join(name), &seal::sym_seal(&self.local_key, name.as_bytes(), data))
+    pub fn write_local(&self, name: &str, data: &[u8]) -> Result<()> {
+        replace_file(&self.dot.join(name), data)
     }
 
     pub fn save(&self) -> Result<()> {
-        self.write_secret("state", &self.state.encode())?;
+        self.write_local("state", &self.state.encode())?;
+        let _ = self.store.tidy();
         crate::backup::maybe(self);
         Ok(())
     }
 
     pub fn save_versions(&mut self) -> Result<()> {
-        let mut disk = match self.read_secret_opt("state")? {
+        let mut disk = match self.read_local_opt("state")? {
             Some(b) => State::decode(&b)?,
             None => self.state.clone(),
         };
         disk.versions.extend(self.state.versions.iter().copied());
-        self.write_secret("state", &disk.encode())?;
+        self.write_local("state", &disk.encode())?;
+        let _ = self.store.tidy();
         self.state = disk;
         crate::backup::maybe(self);
         Ok(())
     }
 
     pub fn reload(&mut self) -> Result<()> {
-        let sealed = fs::read(self.dot.join("keyring"))?;
-        let (kb, _) = seal::open(&self.id.secret(), b"ehiko keyring", &sealed).map_err(|_| err!("this project's keys are sealed to a different identity"))?;
-        self.store = ObjectStore::open(&self.dot.join("objects"), Keyring::decode(&kb)?)?;
-        self.state = State::decode(&self.read_secret("state")?)?;
+        self.store = ObjectStore::open(&self.dot.join("objects"))?;
+        self.state = State::decode(&self.read_local("state")?)?;
         Ok(())
     }
 
@@ -542,7 +542,7 @@ impl Repo {
 
     fn load_stat(&self) -> BTreeMap<String, (Stat, Id)> {
         let mut m = BTreeMap::new();
-        if let Ok(Some(b)) = self.read_secret_opt("stat") {
+        if let Ok(Some(b)) = self.read_local_opt("stat") {
             let mut d = Dec::new(&b);
             if let Ok(n) = d.u32() {
                 for _ in 0..n {
@@ -573,7 +573,7 @@ impl Repo {
         for (p, (s, id)) in m {
             e.str(p).u64(s.size).u64((s.mtime >> 64) as u64).u64(s.mtime as u64).u64(s.ino).u8(s.mode).raw(id);
         }
-        self.write_secret("stat", &e.finish())
+        self.write_local("stat", &e.finish())
     }
 
     fn walk(&self, ign: &Ignore) -> Result<Vec<(String, PathBuf, fs::Metadata)>> {
@@ -604,6 +604,7 @@ impl Repo {
     }
 
     pub fn snapshot(&self) -> Result<(Id, Flat)> {
+        let _wait = crate::util::spin("reading your files");
         let ign = Ignore::load(&self.root);
         let files = self.walk(&ign)?;
         let cache = self.load_stat();
@@ -624,13 +625,19 @@ impl Repo {
             }
         }
         let threads = crate::util::cores().min(todo.len().max(1));
+        if todo.len() >= 256 {
+            self.store.begin_batch();
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
         let results: Vec<Result<Vec<(String, Stat, Id)>>> = std::thread::scope(|sc| {
-            let handles: Vec<_> = todo
-                .chunks(todo.len().div_ceil(threads).max(1))
-                .map(|part| {
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    let (todo, next) = (&todo, &next);
                     sc.spawn(move || {
                         let mut v = Vec::new();
-                        for (rel, abs, st) in part {
+                        loop {
+                            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some((rel, abs, st)) = todo.get(k) else { break };
                             let data = fs::read(abs)?;
                             v.push((rel.clone(), *st, self.store.put_file(&data, st.mode)?));
                         }
@@ -656,7 +663,9 @@ impl Repo {
             }
         }
         let _ = self.save_stat(&new_cache);
-        Ok((build_tree(&self.store, &flat)?, flat))
+        let tree = build_tree(&self.store, &flat);
+        self.store.finish_batch()?;
+        Ok((tree?, flat))
     }
 
     pub fn materialize(&self, from: &Flat, to: &Flat) -> Result<()> {
@@ -714,14 +723,14 @@ impl Repo {
     pub fn commit_op(&mut self, name: &str, before: Snapshot) -> Result<()> {
         self.save()?;
         let (wc, _) = self.snapshot()?;
-        let mut ops = dec_ops(&self.read_secret("oplog")?)?;
+        let mut ops = dec_ops(&self.read_local("oplog")?)?;
         ops.push(OpEntry { name: name.to_string(), before, after: Snapshot { state: self.state.encode(), wc }, undone: false });
         let skip = ops.len().saturating_sub(500);
-        self.write_secret("oplog", &enc_ops(&ops[skip..]))
+        self.write_local("oplog", &enc_ops(&ops[skip..]))
     }
 
     pub fn ops(&self) -> Result<Vec<OpEntry>> {
-        dec_ops(&self.read_secret("oplog")?)
+        dec_ops(&self.read_local("oplog")?)
     }
 
     pub fn undo(&mut self, force: bool) -> Result<String> {
@@ -737,7 +746,7 @@ impl Repo {
         self.save()?;
         ops[i].undone = true;
         let name = ops[i].name.clone();
-        self.write_secret("oplog", &enc_ops(&ops))?;
+        self.write_local("oplog", &enc_ops(&ops))?;
         Ok(name)
     }
 

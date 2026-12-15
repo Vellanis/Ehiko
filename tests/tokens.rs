@@ -16,13 +16,17 @@ fn tmp() -> PathBuf {
 
 fn register(s: &Server, account: &str, key: &SigningKey) {
     let blinded = Point::mul_base(&Scalar::random()).compress();
-    assert!(matches!(s.handle(Req::RegisterStart { account: account.into(), blinded }), Resp::Evaluated { .. }));
-    let r = s.handle(Req::RegisterFinish { account: account.into(), pubkey: key.public, envelope: vec![1, 2, 3], m_kib: 8, t_cost: 1 });
+    assert!(matches!(s.handle(Req::RegisterStart { account: account.into(), blinded }, None), Resp::Evaluated { .. }));
+    let r = s.handle(Req::RegisterFinish { account: account.into(), pubkey: key.public, envelope: vec![1, 2, 3], m_kib: 8, t_cost: 1 }, None);
     assert!(matches!(r, Resp::Ok), "{r:?}");
 }
 
 fn head(s: &Server) -> Block {
-    let Resp::Head { block: Some(b), .. } = s.handle(Req::Head) else { panic!("no head") };
+    head_as(s, None)
+}
+
+fn head_as(s: &Server, reader: Option<[u8; 32]>) -> Block {
+    let Resp::Head { block: Some(b), .. } = s.handle(Req::Head, reader) else { panic!("no head") };
     Block::decode(&b).unwrap()
 }
 
@@ -32,7 +36,7 @@ fn request(s: &Server, key: &SigningKey, epoch: u64, window: u64, count: usize) 
     let (pending, blinded) = tokens::prepare(epoch, window, count);
     let enc: Vec<[u8; 32]> = blinded.iter().map(|p| p.compress()).collect();
     let sig = key.sign(&token_request_message(&key.public, epoch, window, &enc));
-    match s.handle(Req::IssueTokens { pubkey: key.public, epoch, window, blinded: enc, sig }) {
+    match s.handle(Req::IssueTokens { pubkey: key.public, epoch, window, blinded: enc, sig }, None) {
         Resp::Tokens { evaluated, c, z } => {
             let ev: Vec<Point> = evaluated.iter().map(|p| Point::decode_checked(p).unwrap()).collect();
             let proof = Dleq { c: Scalar::from_canonical(&c).unwrap(), z: Scalar::from_canonical(&z).unwrap() };
@@ -45,7 +49,7 @@ fn request(s: &Server, key: &SigningKey, epoch: u64, window: u64, count: usize) 
 
 fn spend(s: &Server, t: &Token) -> Result<u64, String> {
     let e = Entry::Anon(AnonSubmission { epoch: t.epoch, window: t.window, token: t.t, token_n: t.n, payload: vec![0u8; 64] }).encode();
-    match s.handle(Req::Submit { entry: e }) {
+    match s.handle(Req::Submit { entry: e }, None) {
         Resp::Accepted { height } => Ok(height),
         Resp::Err(e) => Err(e),
         r => Err(format!("{r:?}")),
@@ -74,7 +78,7 @@ fn tokens_rate_limit_without_identifying_submissions() {
         let (_, blinded) = tokens::prepare(0, w, 2);
         let enc: Vec<[u8; 32]> = blinded.iter().map(|p| p.compress()).collect();
         let sig = bob.sign(&token_request_message(&alice.public, 0, w, &enc));
-        s.handle(Req::IssueTokens { pubkey: alice.public, epoch: 0, window: w, blinded: enc, sig })
+        s.handle(Req::IssueTokens { pubkey: alice.public, epoch: 0, window: w, blinded: enc, sig }, None)
     };
     assert!(matches!(&forged, Resp::Err(e) if e.contains("signature")), "{forged:?}");
 
@@ -100,8 +104,16 @@ fn tokens_rate_limit_without_identifying_submissions() {
     assert!(e.contains("stale epoch") || e.contains("invalid token"), "{e}");
 
     s.seal_block(true).unwrap();
-    let sealed = head(&s);
-    assert!(sealed.entries.iter().all(|e| !e.windows(32).any(|x| x == alice.public)), "submissions carry no identity");
+    let full = head_as(&s, Some(alice.public));
+    assert!(full.entries.iter().any(|e| ehiko::chain::is_team_content(e)), "members get the team's content");
+    assert!(full.entries.iter().all(|e| !e.windows(32).any(|x| x == alice.public)), "submissions carry no identity");
+    for outsider in [None, Some(bob.public), Some(SigningKey::generate().public)] {
+        let seen = head_as(&s, outsider);
+        assert!(seen.entries.iter().all(|e| !ehiko::chain::is_team_content(e)), "people outside the team get no content");
+        assert!(seen.entries.iter().any(|e| ehiko::chain::is_withheld(e)));
+        assert_eq!(seen.hash(), full.hash(), "withheld blocks still verify");
+        assert!(seen.verify_sig(&s.public()));
+    }
     drop(s);
 
     let s = Server::open(&dir, "acme").unwrap();

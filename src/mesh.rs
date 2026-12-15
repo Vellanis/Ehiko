@@ -24,6 +24,13 @@ pub struct Peer {
     pub height: u64,
     pub last_ok: u64,
     pub fails: u32,
+    pub member: bool,
+}
+
+type Vouch = Option<([u8; 32], [u8; 64])>;
+
+fn vouch_message(node: &[u8; 32]) -> [u8; 32] {
+    blake3::hash_parts("ehiko 2026 mirror owner", &[node])
 }
 
 #[derive(Clone, Debug, Default)]
@@ -35,7 +42,7 @@ pub struct Status {
 }
 
 enum Msg {
-    Hello { addrs: String, key: [u8; 32], height: u64, peers: Vec<(String, [u8; 32])> },
+    Hello { addrs: String, key: [u8; 32], height: u64, peers: Vec<(String, [u8; 32])>, vouch: Vouch },
     Inv { addrs: String, key: [u8; 32], height: u64 },
     Stem { entry: Vec<u8> },
     Fluff { entry: Vec<u8> },
@@ -46,10 +53,18 @@ impl Msg {
     fn encode(&self) -> Vec<u8> {
         let mut e = Enc::new();
         match self {
-            Msg::Hello { addrs, key, height, peers } => {
+            Msg::Hello { addrs, key, height, peers, vouch } => {
                 e.u8(1).str(addrs).raw(key).u64(*height).u32(peers.len() as u32);
                 for (a, k) in peers {
                     e.str(a).raw(k);
+                }
+                match vouch {
+                    Some((owner, sig)) => {
+                        e.u8(1).raw(owner).raw(sig);
+                    }
+                    None => {
+                        e.u8(0);
+                    }
                 }
             }
             Msg::Inv { addrs, key, height } => {
@@ -80,7 +95,11 @@ impl Msg {
                 for _ in 0..n {
                     peers.push((d.str()?, d.arr32()?));
                 }
-                Msg::Hello { addrs, key, height, peers }
+                let vouch = match d.u8() {
+                    Ok(1) => Some((d.arr32()?, d.raw(64)?.try_into().map_err(|_| err!("bad vouch"))?)),
+                    _ => None,
+                };
+                Msg::Hello { addrs, key, height, peers, vouch }
             }
             2 => Msg::Inv { addrs: d.str()?, key: d.arr32()?, height: d.u64()? },
             3 => Msg::Stem { entry: d.bytes()? },
@@ -107,6 +126,7 @@ pub struct Mesh {
     tunnels: Mutex<Vec<(String, Arc<relay::TunnelStatus>, Instant)>>,
     mapping: Mutex<Option<crate::upnp::Mapping>>,
     pulling: AtomicBool,
+    owner: Option<crate::crypto::ed25519::SigningKey>,
 }
 
 static MESH: OnceLock<Arc<Mesh>> = OnceLock::new();
@@ -164,7 +184,7 @@ fn call(p_addrs: &str, key: &[u8; 32], m: &Msg) -> Result<Vec<u8>> {
 }
 
 pub fn ask_peers(addrs: &str, key: &[u8; 32]) -> Result<(String, u64, Vec<(String, [u8; 32])>)> {
-    let b = call(addrs, key, &Msg::Hello { addrs: String::new(), key: [0u8; 32], height: 0, peers: Vec::new() })?;
+    let b = call(addrs, key, &Msg::Hello { addrs: String::new(), key: [0u8; 32], height: 0, peers: Vec::new(), vouch: None })?;
     match Msg::decode(&b)? {
         Msg::Hello { addrs, height, peers, .. } => Ok((addrs, height, peers)),
         _ => bail!("unexpected reply"),
@@ -193,6 +213,7 @@ impl Mesh {
             tunnels: Mutex::new(Vec::new()),
             mapping: Mutex::new(None),
             pulling: AtomicBool::new(false),
+            owner: net::reader(),
         });
         if let Ok(t) = fs::read_to_string(m.dir.join("peers")) {
             for line in t.lines() {
@@ -233,13 +254,27 @@ impl Mesh {
                 g.remove(&w);
             }
         }
-        let p = g.entry(*key).or_insert(Peer { addrs: addrs.to_string(), key: *key, height: 0, last_ok: 0, fails: 0 });
+        let p = g.entry(*key).or_insert(Peer { addrs: addrs.to_string(), key: *key, height: 0, last_ok: 0, fails: 0, member: false });
         p.addrs = merge_addrs(addrs, &p.addrs, ok);
         p.height = p.height.max(height);
         if ok {
             p.last_ok = now();
             p.fails = 0;
         }
+    }
+
+    fn vouched(&self, key: &[u8; 32], vouch: &Vouch) {
+        let Some((owner, sig)) = vouch else { return };
+        if !crate::crypto::ed25519::verify(owner, &vouch_message(key), sig) || !self.srv.is_member(owner) {
+            return;
+        }
+        if let Some(p) = self.peers.lock().unwrap().get_mut(key) {
+            p.member = true;
+        }
+    }
+
+    fn may_receive(&self, p: &Peer) -> bool {
+        p.member || self.srv.trusted_node(&p.key)
     }
 
     fn mark(&self, key: &[u8; 32], ok: bool) {
@@ -267,20 +302,23 @@ impl Mesh {
     }
 
     fn share_list(&self) -> Vec<(String, [u8; 32])> {
-        let mut v = self.sample(SHARE, true);
-        v.retain(|p| p.last_ok > 0 || p.key == self.srv.host_key());
+        let mut v = self.sample(SHARE * 2, true);
+        v.retain(|p| (p.last_ok > 0 && self.may_receive(p)) || p.key == self.srv.host_key());
+        v.truncate(SHARE);
         v.into_iter().map(|p| (p.addrs, p.key)).collect()
     }
 
     fn hello_msg(&self) -> Msg {
-        Msg::Hello { addrs: self.me(), key: self.srv.public(), height: self.srv.height(), peers: self.share_list() }
+        let vouch = self.owner.as_ref().map(|k| (k.public, k.sign(&vouch_message(&self.srv.public()))));
+        Msg::Hello { addrs: self.me(), key: self.srv.public(), height: self.srv.height(), peers: self.share_list(), vouch }
     }
 
     pub fn handle(&self, msg: &[u8]) -> Result<Vec<u8>> {
         match Msg::decode(msg)? {
-            Msg::Hello { addrs, key, height, peers } => {
+            Msg::Hello { addrs, key, height, peers, vouch } => {
                 if key != [0u8; 32] {
                     self.learn(&addrs, &key, height, false);
+                    self.vouched(&key, &vouch);
                     if height > self.srv.height() {
                         self.pull_later(addrs.clone(), key);
                     }
@@ -353,7 +391,7 @@ impl Mesh {
 
     fn stem_peer(&self) -> Option<Peer> {
         let mut g = self.stem.lock().unwrap();
-        let live: Vec<Peer> = self.peer_list().into_iter().filter(|p| p.last_ok > 0 && p.fails == 0).collect();
+        let live: Vec<Peer> = self.peer_list().into_iter().filter(|p| p.last_ok > 0 && p.fails == 0 && self.may_receive(p)).collect();
         if let Some((k, t)) = *g {
             if t.elapsed() < Duration::from_secs(600) {
                 if let Some(p) = live.iter().find(|p| p.key == k) {
@@ -367,7 +405,10 @@ impl Mesh {
     }
 
     fn fluff(&self, entry: Vec<u8>) {
-        for p in self.sample(FANOUT, true) {
+        let mut targets = self.sample(MAX_PEERS, true);
+        targets.retain(|p| self.may_receive(p));
+        targets.truncate(FANOUT);
+        for p in targets {
             let e = entry.clone();
             std::thread::spawn(move || {
                 let _ = call(&p.addrs, &p.key, &Msg::Fluff { entry: e });
@@ -436,9 +477,10 @@ impl Mesh {
             match call(&p.addrs, &p.key, &hello) {
                 Ok(b) => {
                     self.mark(&p.key, true);
-                    if let Ok(Msg::Hello { addrs, key, height, peers }) = Msg::decode(&b) {
+                    if let Ok(Msg::Hello { addrs, key, height, peers, vouch }) = Msg::decode(&b) {
                         if key == p.key {
                             self.learn(&addrs, &key, height, true);
+                            self.vouched(&key, &vouch);
                         }
                         for (a, k) in peers.into_iter().take(SHARE) {
                             self.learn(&a, &k, 0, false);
@@ -726,9 +768,10 @@ mod tests {
 
     #[test]
     fn messages_round_trip_and_addresses_merge() {
-        let m = Msg::Hello { addrs: "1.2.3.4:7070|5.6.7.8:1#ab".into(), key: [7u8; 32], height: 42, peers: vec![("9.9.9.9:1".into(), [1u8; 32])] };
+        let owner = crate::crypto::ed25519::SigningKey::generate();
+        let m = Msg::Hello { addrs: "1.2.3.4:7070|5.6.7.8:1#ab".into(), key: [7u8; 32], height: 42, peers: vec![("9.9.9.9:1".into(), [1u8; 32])], vouch: Some((owner.public, owner.sign(&vouch_message(&[7u8; 32])))) };
         match Msg::decode(&m.encode()).unwrap() {
-            Msg::Hello { addrs, key, height, peers } => assert!(addrs.starts_with("1.2.3.4") && key == [7u8; 32] && height == 42 && peers.len() == 1),
+            Msg::Hello { addrs, key, height, peers, vouch } => assert!(addrs.starts_with("1.2.3.4") && key == [7u8; 32] && height == 42 && peers.len() == 1 && vouch.is_some_and(|(o, s)| crate::crypto::ed25519::verify(&o, &vouch_message(&key), &s))),
             _ => panic!("wrong message"),
         }
         assert!(matches!(Msg::decode(&Msg::Stem { entry: vec![1, 2, 3] }.encode()).unwrap(), Msg::Stem { entry } if entry == vec![1, 2, 3]));

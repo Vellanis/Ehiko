@@ -8,7 +8,7 @@ use ehiko::client::{self, Remote};
 use ehiko::identity;
 use ehiko::ops;
 use ehiko::repo::Repo;
-use ehiko::store::{Id, Keyring};
+use ehiko::store::Id;
 
 fn tmp() -> PathBuf {
     let d = std::env::temp_dir().join(format!("ehiko-adv-{}", ehiko::crypto::rng::below(u64::MAX)));
@@ -53,7 +53,7 @@ fn malicious_clients_and_server_are_caught() {
     client::register(&addr, "alice", b"password-alice").unwrap();
     let dir_a = base.join("a");
     fs::create_dir_all(dir_a.join("src/pay")).unwrap();
-    let mut ra = Repo::create(&dir_a, identity::load().unwrap(), Keyring::generate()).unwrap();
+    let mut ra = Repo::create(&dir_a, identity::load().unwrap()).unwrap();
     fs::write(dir_a.join("ehiko.policy"), "* everyone everyone 2\nsrc/pay/** pay everyone 2\n").unwrap();
     fs::write(dir_a.join("README"), "v1\n").unwrap();
     fs::write(dir_a.join("src/pay/x.rs"), "fn x() {}\n").unwrap();

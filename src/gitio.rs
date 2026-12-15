@@ -111,9 +111,17 @@ pub struct Imported {
     pub branches: Vec<String>,
     pub current: Option<String>,
     pub normalized: usize,
+    pub from_remotes: usize,
 }
 
 pub fn import(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
+    r.store.begin_batch();
+    let out = import_inner(r, git_dir);
+    r.store.finish_batch()?;
+    out
+}
+
+fn import_inner(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
     if !git_available() {
         bail!("git isn't installed (or not on PATH) — it's needed to read the repository");
     }
@@ -132,6 +140,7 @@ pub fn import(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
     let mut exec_cache: HashMap<Id, Id> = HashMap::new();
     let mut commits: HashMap<String, (Id, Flat)> = HashMap::new();
     let mut refs: BTreeMap<String, Id> = BTreeMap::new();
+    let mut remotes: BTreeMap<String, Id> = BTreeMap::new();
     let mut count = 0usize;
     let mut pending: Option<String> = None;
     loop {
@@ -239,6 +248,8 @@ pub fn import(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
             let id = r.write_version(&v)?;
             if let Some(b) = refname.strip_prefix("refs/heads/") {
                 refs.insert(b.to_string(), id);
+            } else if let Some(b) = refname.strip_prefix("refs/remotes/") {
+                remotes.insert(b.to_string(), id);
             }
             commits.insert(mark, (id, f));
             count += 1;
@@ -248,6 +259,8 @@ pub fn import(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
                 if let Some(p) = l.strip_prefix("from ") {
                     if let (Some(b), Some((id, _))) = (refname.strip_prefix("refs/heads/"), commits.get(p)) {
                         refs.insert(b.to_string(), *id);
+                    } else if let (Some(b), Some((id, _))) = (refname.strip_prefix("refs/remotes/"), commits.get(p)) {
+                        remotes.insert(b.to_string(), *id);
                     }
                 } else {
                     pending = Some(l);
@@ -271,6 +284,24 @@ pub fn import(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
         }
         bail!("git couldn't export the repository: {}", e.trim());
     }
+    let local: BTreeMap<String, Id> = refs.iter().map(|(k, v)| (safe_branch(k), *v)).collect();
+    refs = local;
+    let mut from_remotes = 0;
+    for (full, id) in &remotes {
+        let Some((remote, name)) = full.split_once('/') else { continue };
+        if name == "HEAD" {
+            continue;
+        }
+        let name = safe_branch(name);
+        if refs.get(&name) == Some(id) {
+            continue;
+        }
+        let pick = if refs.contains_key(&name) { format!("{}-{name}", safe_branch(remote)) } else { name };
+        if let std::collections::btree_map::Entry::Vacant(e) = refs.entry(pick) {
+            e.insert(*id);
+            from_remotes += 1;
+        }
+    }
     for (b, id) in &refs {
         r.state.branches.insert(b.clone(), *id);
     }
@@ -293,7 +324,12 @@ pub fn import(r: &mut Repo, git_dir: &Path) -> Result<Imported> {
             }
         }
     }
-    Ok(Imported { commits: count, branches: refs.keys().cloned().collect(), current, normalized })
+    Ok(Imported { commits: count, branches: refs.keys().cloned().collect(), current, normalized, from_remotes })
+}
+
+fn safe_branch(name: &str) -> String {
+    let n: String = name.chars().map(|c| if c.is_whitespace() { '-' } else { c }).collect();
+    if n.starts_with("server/") || n == "@" || n.is_empty() { format!("git-{n}") } else { n }
 }
 
 pub fn import_cmd(a: &Args) -> Result<()> {
@@ -302,7 +338,9 @@ pub fn import_cmd(a: &Args) -> Result<()> {
     if r.state.head.is_some() && !a.has("--force") {
         bail!("this project already has records — import into a fresh project (or add --force to add the git branches alongside)");
     }
+    let wait = crate::util::spin("bringing in the Git history");
     let out = import(&mut r, &src)?;
+    wait.done();
     print_import(&out);
     Ok(())
 }
@@ -322,6 +360,9 @@ mod tests {
 
 pub fn print_import(out: &Imported) {
     println!("imported {} git commit{} on {} branch{} ({})", out.commits, if out.commits == 1 { "" } else { "s" }, out.branches.len(), if out.branches.len() == 1 { "" } else { "es" }, out.branches.join(", "));
+    if out.from_remotes > 0 {
+        println!("{} of these branches came from remote branches, such as origin/NAME", out.from_remotes);
+    }
     if let Some(c) = &out.current {
         println!("you're on {c}; git authors and dates were left out so nobody's history identifies them");
     }
@@ -443,9 +484,11 @@ pub fn export(r: &Repo, dir: &Path) -> Result<usize> {
 pub fn export_cmd(a: &Args) -> Result<()> {
     let r = open_repo()?;
     let dir = std::path::PathBuf::from(a.arg(0, "folder for the git copy")?);
+    let wait = crate::util::spin("writing the Git copy");
     let n = export(&r, &dir)?;
+    wait.done();
     println!("wrote {n} record{} to a git repository in {}", if n == 1 { "" } else { "s" }, display_path(&dir));
     println!("authors show as 'anonymous' and dates are placeholders, so the copy doesn't reveal who did what or when");
-    println!("note: anyone who can read that copy can read all the code — it is not encrypted");
+    println!("note: anyone who can read that copy can read all the code");
     Ok(())
 }

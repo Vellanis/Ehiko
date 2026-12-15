@@ -381,3 +381,47 @@ fn a_big_project() {
     c.check("the last file is there", o.contains("module 29 file 99"), &o);
     c.finish();
 }
+
+#[test]
+fn remote_git_branches_come_too() {
+    if !has_git() {
+        return;
+    }
+    let e = Env::new("wf-git-remote");
+    let mut c = Checks::new();
+    let up = e.path("up");
+    std::fs::create_dir_all(&up).unwrap();
+    git(&up, &["init", "-q"]);
+    e.write("up/a.txt", "a\n");
+    git(&up, &["add", "."]);
+    git(&up, &["commit", "-q", "-m", "Base"]);
+    git(&up, &["checkout", "-q", "-b", "feature"]);
+    e.write("up/f.txt", "f\n");
+    git(&up, &["add", "."]);
+    git(&up, &["commit", "-q", "-m", "Feature work"]);
+    git(&up, &["checkout", "-q", "-b", "fix/login"]);
+    e.write("up/l.txt", "l\n");
+    git(&up, &["add", "."]);
+    git(&up, &["commit", "-q", "-m", "Login fix"]);
+    git(&up, &["checkout", "-q", "main"]);
+    e.write("up/b.txt", "b\n");
+    git(&up, &["add", "."]);
+    git(&up, &["commit", "-q", "-m", "Main moved"]);
+    git(&e.path("."), &["clone", "-q", "up", "down"]);
+    let down = e.path("down");
+    git(&down, &["reset", "-q", "--hard", "HEAD~1"]);
+    e.write("down/c.txt", "c\n");
+    git(&down, &["add", "."]);
+    git(&down, &["commit", "-q", "-m", "Local work"]);
+
+    let o = e.run("dev", "down", &["start"]);
+    let b = e.run("dev", "down", &["branch"]);
+    c.check("branches that only exist on the remote come in", b.contains("feature") && b.contains("fix/login"), &format!("{o}{b}"));
+    c.check("a local branch that differs from its remote keeps both", b.contains("* main") && b.contains("origin-main"), &b);
+    c.check("the import says how many came from remotes", o.contains("3 of these branches came from remote branches"), &o);
+    let o = e.run("dev", "down", &["switch", "fix/login"]);
+    c.check("a remote branch can be switched to", e.exists("down/l.txt"), &o);
+    let o = e.run("dev", "down", &["show", "origin-main", "b.txt"]);
+    c.check("the remote's own commits are there", o.trim() == "b", &o);
+    c.finish();
+}

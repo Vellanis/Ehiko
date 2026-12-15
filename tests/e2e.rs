@@ -21,7 +21,7 @@ fn team_end_to_end() {
     e.write("alice-proj/ehiko.policy", "*                everyone  everyone  1\nsrc/payments/**  payments  payments  2\nehiko.policy     admins    admins    1\n");
     e.run("alice", "alice-proj", &["record", "-m", "Initial import"]);
     let o = e.run("alice", "alice-proj", &["connect", &s, "--relay", &r]);
-    c.check("founder shares keys and joins auditor setup automatically", o.contains("shared team keys") && o.contains("auditor key setup"), &o);
+    c.check("founder joins auditor setup automatically", o.contains("auditor key setup"), &o);
     let o = e.run("alice", "alice-proj", &["send", "--to", "main"]);
     c.check("founding import lands on main", o.contains("founding import"), &o);
 
@@ -98,9 +98,6 @@ fn team_end_to_end() {
     c.check("one like per member", o.contains("liked") || o.contains("duplicate"), &o);
     let o = e.run("alice", "alice-proj", &["review"]);
     c.check("like counted once", o.contains("(1 like)"), &o);
-    c.check("no plaintext comment on the server", !e.tree_contains("srv", "Should this have a test"), "");
-    c.check("no plaintext code on the server", !e.tree_contains("srv", "charge"), "");
-    c.check("no plaintext titles on the server", !e.tree_contains("srv", "Payments v2"), "");
 
     c.section("logged unmasking (one auditor)");
     let entry = entry_id(&e.run("alice", "alice-proj", &["review", "--ids"]), "comment");
@@ -110,18 +107,17 @@ fn team_end_to_end() {
     c.check("auditor quorum reveals the author", o.contains("written by carol"), &o);
     let o = e.run("dave", "dave-proj", &["review"]);
     c.check("every member sees the unmask in the log", o.contains("RESULT: written by carol") && o.contains("harassment report"), &o);
-    c.check("unmask reason is encrypted on the server", !e.tree_contains("srv", "harassment report"), "");
 
-    c.section("removal rotates keys");
+    c.section("removal cuts off reading"); 
     let o = e.run("alice", "alice-proj", &["admin", "remove", "dave"]);
-    c.check("removing a member rotates team keys", o.contains("rotated team keys"), &o);
+    c.check("removing a member is applied", o.contains("dave"), &o);
     e.run("carol", "carol-proj", &["comment", &p2, "secret after dave left"]);
     let o = e.run("dave", "dave-proj", &["review"]);
     c.check("removed member can't read new activity", !o.contains("secret after dave left"), &o);
     let o = e.run("bob", "bob-proj", &["review"]);
     c.check("remaining members can", o.contains("secret after dave left"), &o);
     let o = e.run("carol", "carol-proj", &["changes"]);
-    c.check("rotation doesn't make unchanged files look changed", o.contains("no changes"), &o);
+    c.check("removal doesn't make unchanged files look changed", o.contains("no changes"), &o);
 
     c.section("fork detection");
     let head = e.run("bob", "bob-proj", &["heads"]).lines().next().unwrap_or("").to_string();
@@ -148,43 +144,19 @@ fn team_end_to_end() {
     c.check("guessing is rate-limited by the server", o.contains("too many"), &o);
     e.run("bob", ".", &["help"]);
 
-    c.section("quantum-resistant team keys");
-    let hybrid = std::fs::read_dir(e.path("srv/blocks")).unwrap().filter_map(|f| f.ok()).any(|f| std::fs::read(f.path()).map(|b| b.windows(4).any(|w| w == b"EHQ1")).unwrap_or(false));
-    c.check("team keys are shared with quantum-resistant protection", hybrid, "no hybrid key grant found in the blocks");
-    c.section("cover traffic hides timing and size");
-    let cov = e.spawn("bob", "bob-proj", &["cover", "--every", "1s"], "cover.log");
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    let o = e.run("bob", "bob-proj", &["comment", &p2, "covered comment"]);
-    c.check("commands queue behind cover traffic", o.contains("queued"), &o);
+    c.section("large saves travel whole and compressed");
     let big: String = (0..2500).map(|i| format!("line {i} {:016x}\n", (i as u64).wrapping_mul(0x9e3779b97f4a7c15))).collect();
     e.write("bob-proj/big.txt", &big);
     let o = e.run("bob", "bob-proj", &["record", "-m", "Big file"]);
-    c.check("the large file is recorded while cover traffic runs", o.to_lowercase().contains("big file") || o.contains("recorded"), &o);
-    std::thread::sleep(std::time::Duration::from_millis(2500));
+    c.check("the large file is recorded", o.to_lowercase().contains("big file") || o.contains("recorded"), &o);
+    let before = dir_size(&e.path("srv/blocks"));
     let o = e.run("bob", "bob-proj", &["send", "--to", "big"]);
-    c.check("a large save is queued in equal pieces", o.contains("equal pieces"), &o);
-    let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_secs(40) && e.read("cover.log").matches("sent a queued action").count() < 2 {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    e.kill(cov);
-    let log = e.read("cover.log");
-    c.check("cover loop sent the queued actions", log.matches("sent a queued action").count() >= 2, &log);
-    c.check("the large save went out piece by piece", log.contains("sent piece 1 of"), &log);
-    let o = e.run("bob", "bob-proj", &["comment", &p2, "after cover stopped"]);
-    c.check("once cover stops, commands send directly again", o.contains("sealed in block"), &o);
-    let o = e.run("carol", "carol-proj", &["review"]);
-    c.check("queued comment arrived", o.contains("covered comment"), &o);
+    c.check("a large save goes out in one message", o.contains("sealed in block"), &o);
+    let grew = dir_size(&e.path("srv/blocks")) - before;
+    c.check("the host stores it compressed", grew < big.len() as u64 * 7 / 10, &format!("{grew} bytes for {} bytes of text", big.len()));
     e.run("carol", "carol-proj", &["update"]);
     let o = e.run("carol", "carol-proj", &["show", "server/big", "big.txt"]);
-    c.check("teammates rebuild the large save from its pieces", o.trim_end() == big.trim_end(), &o[..o.len().min(300)]);
-    let sizes = anon_sizes_per_block(&e.path("srv/blocks"));
-    let recent: Vec<usize> = sizes.iter().rev().take(12).flat_map(|(_, v)| v.clone()).collect();
-    let mut uniq = recent.clone();
-    uniq.sort();
-    uniq.dedup();
-    c.check("cover messages, pieces and comments have identical size", recent.len() >= 8 && uniq.len() == 1, &format!("{sizes:?}"));
+    c.check("teammates get the large save", o.trim_end() == big.trim_end(), &o[..o.len().min(300)]);
 
     c.section("local model helper (mock Ollama on loopback)");
     e.extra.push(("EHIKO_OLLAMA".into(), mock_ollama()));
@@ -218,7 +190,7 @@ fn team_end_to_end() {
     let o = e.run("bob", "bob-proj", &["ai", "add", "carols", &code, "--shared"]);
     c.check("a teammate adds the shared model", o.contains("added carols"), &o);
     let o = e.run("bob", "bob-proj", &["ai", "test", "carols"]);
-    c.check("the shared model answers a teammate over the encrypted link", o.contains("answered \"ready\""), &o);
+    c.check("the shared model answers a teammate over the network", o.contains("answered \"ready\""), &o);
     let o = e.run("ops", ".", &["ai", "test", "carols"]);
     c.check("outside the team's project it can't be used", !o.contains("answered"), &o);
 
@@ -279,7 +251,7 @@ fn team_end_to_end() {
     c.check("recovery code kept out of captured output", carol_reg.contains("ehiko recovery-code") && recovery_code(&carol_reg).is_empty(), &carol_reg);
     let shown = e.run("carol", "carol-proj", &["recovery-code"]);
     let code = recovery_code(&shown);
-    c.check("recovery-code shows it on request", code.len() == 64 && shown.contains("never share"), &shown);
+    c.check("recovery-code shows it on request", code.split(' ').count() == 24 && shown.contains("Anyone who has them"), &shown);
     let o = e.run("carol", "carol-proj", &["logout"]);
     c.check("logout removes the identity", o.contains("logged out") && !e.exists("carol-home/identity"), &o);
     let o = e.run("carol", "carol-proj", &["changes"]);
@@ -327,4 +299,8 @@ fn team_end_to_end() {
     e.extra.clear();
 
     c.finish();
+}
+
+fn dir_size(p: &std::path::Path) -> u64 {
+    std::fs::read_dir(p).map(|d| d.filter_map(|f| f.ok()?.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0)
 }

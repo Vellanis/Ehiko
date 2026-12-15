@@ -5,7 +5,7 @@ const fs = require("fs");
 const ext = path.join(__dirname, "..", "vscode");
 
 const calls = { input: [], warn: [], error: [], info: [], status: [], docs: [], commands: [] };
-const answers = { input: [], warn: [], quick: [] };
+const answers = { input: [], warn: [], quick: [], open: [] };
 const fakeVscode = {
   window: {
     activeTextEditor: null,
@@ -15,6 +15,7 @@ const fakeVscode = {
     showInformationMessage: async (...a) => { calls.info.push(a); },
     setStatusBarMessage: (...a) => { calls.status.push(a); },
     showQuickPick: async () => answers.quick.shift(),
+    showOpenDialog: async () => answers.open.shift(),
     showTextDocument: async d => { calls.docs.push(d); },
     withProgress: async (_o, f) => f()
   },
@@ -68,7 +69,7 @@ class Node {
   }
 }
 
-function webview() {
+function webview(js) {
   const app = new Node("main");
   const posted = [];
   let onMessage = null;
@@ -82,7 +83,7 @@ function webview() {
   };
   const window = { addEventListener: (t, f) => { if (t === "message") onMessage = f; } };
   const api = { postMessage: m => posted.push(m), getState: () => state, setState: s => { state = s; } };
-  new Function("acquireVsCodeApi", "document", "window", "setTimeout", _test.JS)(() => api, document, window, f => f());
+  new Function("acquireVsCodeApi", "document", "window", "setTimeout", js || _test.JS)(() => api, document, window, f => f());
   return { app, posted, send: data => onMessage({ data }) };
 }
 
@@ -294,6 +295,82 @@ async function check(name, f) {
     assert.ok(ran.some(a => a.join(" ") === "assist status") && ran.some(a => a.join(" ") === "ai --json"));
     const d = posted.find(m => m.type === "data");
     assert.strictEqual(d.ai.current, "studio");
+  });
+
+  await check("a locked Ehiko asks for the password once, unlocks and retries", async () => {
+    const lock = require(path.join(ext, "lock"));
+    const calls = [];
+    let unlocked = false;
+    const asked = [];
+    const answers = ["wrong-one", "right-one"];
+    const notes = [];
+    const l = lock.create({
+      home: () => "/home",
+      ask: async p => { asked.push(p); return answers.shift(); },
+      notify: (what) => notes.push(what),
+      runRaw: async (cwd, args, env) => {
+        calls.push([args.join(" "), env && env.EHIKO_UNLOCK]);
+        if (args[0] === "unlock") {
+          if (env.EHIKO_UNLOCK === "right-one") { unlocked = true; return { ok: true, out: "unlocked for 8 hours" }; }
+          return { ok: false, out: "ehiko: wrong password" };
+        }
+        return unlocked ? { ok: true, out: "fine" } : { ok: false, out: "ehiko: Ehiko is locked. Run  ehiko unlock  and type your password" };
+      }
+    });
+    const [a, b] = await Promise.all([l.run("/p", ["api", "state"]), l.run("/p", ["history"])]);
+    assert.ok(a.ok && b.ok);
+    assert.strictEqual(asked.length, 2, "one prompt, then one retry after the wrong password");
+    assert.deepStrictEqual(notes, ["unlocked"]);
+    assert.ok(calls.some(c => c[0] === "unlock" && c[1] === "right-one"));
+  });
+
+  await check("a dismissed password box stays quiet for a while, the lock item reopens it", async () => {
+    const lock = require(path.join(ext, "lock"));
+    let t = 0;
+    let asked = 0;
+    const notes = [];
+    const l = lock.create({
+      home: () => "/home",
+      now: () => t,
+      ask: async () => { asked++; return undefined; },
+      notify: what => notes.push(what),
+      runRaw: async () => ({ ok: false, out: "ehiko: Ehiko is locked. Run  ehiko unlock  and type your password" })
+    });
+    await l.run("/p", ["api", "state"]);
+    await l.run("/p", ["api", "state"]);
+    assert.strictEqual(asked, 1);
+    assert.deepStrictEqual(notes, ["dismissed"]);
+    t += 6 * 60 * 1000;
+    await l.run("/p", ["api", "state"]);
+    assert.strictEqual(asked, 2);
+    await l.unlock(true);
+    assert.strictEqual(asked, 3);
+  });
+
+  await check("bringing back a backup asks for the password and passes it on", async () => {
+    const lock = require(path.join(ext, "lock"));
+    const seen = [];
+    const l = lock.create({
+      home: () => "/home",
+      ask: async () => "the-password",
+      notify: () => {},
+      runRaw: async (cwd, args, env) => {
+        seen.push(env && env.EHIKO_UNLOCK);
+        return env && env.EHIKO_UNLOCK === "the-password" ? { ok: true, out: "brought back p" } : { ok: false, out: "ehiko: this needs your Ehiko password: run it in a terminal" };
+      }
+    });
+    const r = await l.run("/home", ["bring-back", "1"]);
+    assert.ok(r.ok);
+    assert.deepStrictEqual(seen, [undefined, "the-password"]);
+  });
+
+  await check("line comments only attach to files of a proposal version", async () => {
+    const review = require(path.join(ext, "review"));
+    const uri = (scheme, query, p) => ({ scheme, query, path: p });
+    assert.deepStrictEqual(review._test.parse(uri("ehiko", JSON.stringify({ root: "/p", ref: "abc" }), "/src/a.rs")), { root: "/p", ref: "abc", file: "src/a.rs" });
+    assert.strictEqual(review._test.parse(uri("ehiko", JSON.stringify({ root: "/p", ref: "-" }), "/a")), null);
+    assert.strictEqual(review._test.parse(uri("file", "", "/p/a")), null);
+    assert.strictEqual(review._test.parse(uri("ehiko", "not json", "/a")), null);
   });
 
   await check("every command in package.json is registered, and the reverse", async () => {

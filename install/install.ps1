@@ -29,7 +29,12 @@ try {
 
     Write-Host "installed ehiko to $Dest\ehiko.exe"
     Write-Host ''
-    Write-Host 'next: open a new terminal and run  ehiko  in a folder to begin'
+    if (-not $env:EHIKO_NO_SETUP -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+        & (Join-Path $Dest 'ehiko.exe') setup
+    }
+    else {
+        Write-Host 'next: open a new terminal and run  ehiko setup  to choose your password, recovery words and backups'
+    }
 }
 finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
