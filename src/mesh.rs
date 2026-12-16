@@ -126,6 +126,7 @@ pub struct Mesh {
     tunnels: Mutex<Vec<(String, Arc<relay::TunnelStatus>, Instant)>>,
     mapping: Mutex<Option<crate::upnp::Mapping>>,
     pulling: AtomicBool,
+    peers_changed: AtomicBool,
     owner: Option<crate::crypto::ed25519::SigningKey>,
 }
 
@@ -213,6 +214,7 @@ impl Mesh {
             tunnels: Mutex::new(Vec::new()),
             mapping: Mutex::new(None),
             pulling: AtomicBool::new(false),
+            peers_changed: AtomicBool::new(false),
             owner: net::reader(),
         });
         if let Ok(t) = fs::read_to_string(m.dir.join("peers")) {
@@ -255,11 +257,15 @@ impl Mesh {
             }
         }
         let p = g.entry(*key).or_insert(Peer { addrs: addrs.to_string(), key: *key, height: 0, last_ok: 0, fails: 0, member: false });
+        let before = (p.addrs.clone(), p.last_ok > 0);
         p.addrs = merge_addrs(addrs, &p.addrs, ok);
         p.height = p.height.max(height);
         if ok {
             p.last_ok = now();
             p.fails = 0;
+        }
+        if before != (p.addrs.clone(), p.last_ok > 0) {
+            self.peers_changed.store(true, Ordering::SeqCst);
         }
     }
 
@@ -281,6 +287,9 @@ impl Mesh {
         let mut g = self.peers.lock().unwrap();
         if let Some(p) = g.get_mut(key) {
             if ok {
+                if p.last_ok == 0 {
+                    self.peers_changed.store(true, Ordering::SeqCst);
+                }
                 p.last_ok = now();
                 p.fails = 0;
             } else {
@@ -602,6 +611,7 @@ impl Mesh {
             st.upnp.unwrap_or_default(),
             st.via.join(",")
         );
+        self.save_peers();
         let _ = fs::write(self.dir.join("reach"), text);
     }
 
@@ -695,7 +705,7 @@ impl Mesh {
             if tick % 150 == 3 {
                 self.publish_codes();
             }
-            if tick % 15 == 4 {
+            if tick % 15 == 4 || self.peers_changed.swap(false, Ordering::SeqCst) {
                 self.save_peers();
             }
             let h = self.srv.height();
@@ -739,7 +749,13 @@ pub fn saved_peers(dir: &std::path::Path) -> Vec<(String, [u8; 32])> {
 pub fn public_hubs(dir: &std::path::Path) -> Vec<String> {
     let lan_ok = std::env::var("EHIKO_MESH_TUNNEL_LAN").is_ok_and(|v| v == "1");
     let public = |a: &str| lan_ok || a.rsplit_once(':').and_then(|(h, _)| h.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| crate::upnp::is_public(&ip));
-    let mut v: Vec<String> = read_reach(dir).public;
+    let reach = read_reach(dir);
+    let mut v: Vec<String> = reach.public;
+    for a in reach.via {
+        if public(&a) && !v.contains(&a) {
+            v.push(a);
+        }
+    }
     for (a, _) in saved_peers(dir) {
         for d in direct(&a) {
             if public(&d) && !v.contains(&d) {
