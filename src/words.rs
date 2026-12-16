@@ -136,19 +136,50 @@ pub fn all() -> Vec<&'static str> {
     LIST.iter().flat_map(|l| l.split_whitespace()).collect()
 }
 
-fn checksum(seed: &[u8; 32]) -> u8 {
+pub const COUNT: usize = 26;
+pub const OLD_COUNT: usize = 24;
+const CHECK_BITS: usize = COUNT * 11 - 256;
+
+fn old_checksum(seed: &[u8; 32]) -> u8 {
     blake3::hash_parts("ehiko recovery words", &[seed])[0]
 }
 
-pub fn encode(seed: &[u8; 32]) -> Vec<&'static str> {
-    let list = all();
-    let mut bits = Vec::with_capacity(264);
-    for b in seed.iter().chain(std::iter::once(&checksum(seed))) {
-        for i in (0..8).rev() {
-            bits.push((b >> i) & 1);
+const CRC_POLY: u32 = 0x2030_B9C7;
+const CRC_MASK: u32 = (1 << CHECK_BITS) - 1;
+
+fn check_bits(seed: &[u8; 32]) -> Vec<u8> {
+    let mut crc = CRC_MASK;
+    for bit in seed_bits(seed) {
+        let top = ((crc >> (CHECK_BITS - 1)) & 1) as u8 ^ bit;
+        crc = (crc << 1) & CRC_MASK;
+        if top == 1 {
+            crc ^= CRC_POLY;
         }
     }
+    crc ^= CRC_MASK;
+    (0..CHECK_BITS).rev().map(|i| ((crc >> i) & 1) as u8).collect()
+}
+
+fn seed_bits(seed: &[u8; 32]) -> Vec<u8> {
+    seed.iter().flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1)).collect()
+}
+
+fn to_words(bits: &[u8]) -> Vec<&'static str> {
+    let list = all();
     bits.chunks(11).map(|c| list[c.iter().fold(0usize, |n, b| (n << 1) | *b as usize)]).collect()
+}
+
+pub fn encode(seed: &[u8; 32]) -> Vec<&'static str> {
+    let mut bits = seed_bits(seed);
+    bits.extend(check_bits(seed));
+    to_words(&bits)
+}
+
+#[cfg(test)]
+fn encode_old(seed: &[u8; 32]) -> Vec<&'static str> {
+    let mut bits = seed_bits(seed);
+    bits.extend(seed_bits(&[old_checksum(seed); 32]).into_iter().take(8));
+    to_words(&bits)
 }
 
 fn find(list: &[&str], w: &str) -> Option<usize> {
@@ -161,11 +192,20 @@ fn find(list: &[&str], w: &str) -> Option<usize> {
     None
 }
 
+pub struct Decoded {
+    pub seed: [u8; 32],
+    pub old: bool,
+}
+
 pub fn decode(text: &str) -> Result<[u8; 32]> {
+    Ok(decode_words(text)?.seed)
+}
+
+pub fn decode_words(text: &str) -> Result<Decoded> {
     let hex: String = text.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     let letters = text.chars().any(|c| c.is_ascii_alphabetic() && !c.is_ascii_hexdigit());
     if !letters && hex.len() == 64 {
-        return unhex32(&hex.to_lowercase()).ok_or_else(|| err!("that recovery code isn't valid"));
+        return Ok(Decoded { seed: unhex32(&hex.to_lowercase()).ok_or_else(|| err!("that recovery code isn't valid"))?, old: false });
     }
     let list = all();
     let given: Vec<String> = text
@@ -173,32 +213,36 @@ pub fn decode(text: &str) -> Result<[u8; 32]> {
         .filter(|w| !w.is_empty())
         .map(|w| w.to_lowercase())
         .collect();
-    if given.len() != 24 {
-        bail!("a recovery code is 24 words, and this has {}", given.len());
+    if given.len() != COUNT && given.len() != OLD_COUNT {
+        bail!("recovery words are {COUNT} words ({OLD_COUNT} from Ehiko 0.15.1 and older), and this has {}", given.len());
     }
-    let mut bits = Vec::with_capacity(264);
+    let mut bits = Vec::with_capacity(given.len() * 11);
     for (n, w) in given.iter().enumerate() {
         let Some(i) = find(&list, w) else { bail!("word {} ({w}) isn't one of the recovery words. Check its spelling", n + 1) };
         for k in (0..11).rev() {
             bits.push(((i >> k) & 1) as u8);
         }
     }
-    let bytes: Vec<u8> = bits.chunks(8).map(|c| c.iter().fold(0u8, |n, b| (n << 1) | b)).collect();
+    let bytes: Vec<u8> = bits[..256].chunks(8).map(|c| c.iter().fold(0u8, |n, b| (n << 1) | b)).collect();
     let mut seed = [0u8; 32];
-    seed.copy_from_slice(&bytes[..32]);
-    if bytes[32] != checksum(&seed) {
+    seed.copy_from_slice(&bytes);
+    let ok = if given.len() == COUNT {
+        bits[256..] == check_bits(&seed)[..]
+    } else {
+        bits[256..].iter().fold(0u8, |n, b| (n << 1) | b) == old_checksum(&seed)
+    };
+    if !ok {
         bail!("these words don't add up. One of them is wrong or two are swapped");
     }
-    Ok(seed)
+    Ok(Decoded { seed, old: given.len() == OLD_COUNT })
 }
 
 pub fn grid(seed: &[u8; 32]) -> String {
     let w = encode(seed);
     let mut out = String::new();
-    for row in 0..6 {
-        for col in 0..4 {
-            let n = row * 4 + col;
-            out.push_str(&format!("{:>4}. {:<10}", n + 1, w[n]));
+    for row in w.chunks(4).enumerate() {
+        for (col, word) in row.1.iter().enumerate() {
+            out.push_str(&format!("{:>4}. {:<10}", row.0 * 4 + col + 1, word));
         }
         out = out.trim_end().to_string();
         out.push('\n');
@@ -222,24 +266,127 @@ mod tests {
         assert!(l.windows(2).all(|p| p[0] < p[1]));
     }
 
+    fn seeds() -> Vec<[u8; 32]> {
+        let mut v = vec![[0u8; 32], [255u8; 32], [0x5au8; 32], *b"ehiko recovery words test seed!!"];
+        v.extend((0u32..300).map(|k| blake3::hash_parts("words test seed", &[&k.to_le_bytes()])));
+        v
+    }
+
     #[test]
-    fn words_round_trip_and_catch_mistakes() {
-        for s in [[0u8; 32], [255u8; 32], [0x5au8; 32], *b"ehiko recovery words test seed!!"] {
+    fn words_round_trip_in_every_way_they_can_be_written() {
+        for s in seeds() {
             let w = encode(&s);
-            assert_eq!(w.len(), 24);
+            assert_eq!(w.len(), COUNT);
             assert_eq!(decode(&w.join(" ")).unwrap(), s);
             assert_eq!(decode(&w.join("-").to_uppercase()).unwrap(), s);
             let short: Vec<String> = w.iter().map(|x| x[..4].to_string()).collect();
             assert_eq!(decode(&short.join(" ")).unwrap(), s);
             assert_eq!(decode(&grid(&s)).unwrap(), s);
-            let mut swapped = w.clone();
-            swapped.swap(3, 4);
-            if swapped != w {
-                assert!(decode(&swapped.join(" ")).is_err());
-            }
-            assert!(decode(&w[..23].join(" ")).is_err());
+            assert!(!decode_words(&w.join(" ")).unwrap().old);
             assert_eq!(decode(&crate::util::hex(&s)).unwrap(), s);
         }
-        assert!(decode("zzzz ".repeat(24).trim()).is_err());
+    }
+
+    #[test]
+    fn the_grid_numbers_every_word_once() {
+        let g = grid(&[9u8; 32]);
+        for n in 1..=COUNT {
+            assert_eq!(g.matches(&format!(" {n}. ")).count() + g.starts_with(&format!("{n}. ")) as usize, 1, "{n} in\n{g}");
+        }
+        assert!(!g.contains(&format!(" {}. ", COUNT + 1)));
+    }
+
+    #[test]
+    fn the_check_is_a_crc_that_catches_every_error_within_30_bits() {
+        assert_eq!(CHECK_BITS, 30);
+        assert_eq!(CRC_POLY & 1, 1, "a CRC catches every burst up to its width only if the polynomial has a constant term");
+        assert_eq!(CRC_POLY >> CHECK_BITS, 0);
+        let s = [0x5au8; 32];
+        let mut bits = seed_bits(&s);
+        bits.extend(check_bits(&s));
+        let list = all();
+        let words_of = |b: &[u8]| b.chunks(11).map(|c| list[c.iter().fold(0usize, |n, x| (n << 1) | *x as usize)]).collect::<Vec<_>>().join(" ");
+        assert_eq!(decode(&words_of(&bits)).unwrap(), s);
+        for start in 0..bits.len() {
+            for len in 1..=CHECK_BITS.min(bits.len() - start) {
+                for pattern in [1u64 | 1 << (len - 1), (1u64 << len) - 1, 0x2AAA_AAAA_u64 & ((1 << len) - 1) | 1 | 1 << (len - 1)] {
+                    let mut x = bits.clone();
+                    for k in 0..len {
+                        x[start + k] ^= ((pattern >> k) & 1) as u8;
+                    }
+                    assert!(decode(&words_of(&x)).is_err(), "a {len}-bit error at bit {start} passed");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_single_wrong_word_is_caught() {
+        let list = all();
+        for s in seeds().into_iter().take(3) {
+            let w = encode(&s);
+            for i in 0..COUNT {
+                for other in list.iter().filter(|x| **x != w[i]) {
+                    let mut x = w.clone();
+                    x[i] = other;
+                    assert!(decode(&x.join(" ")).is_err(), "word {i} as {other} passed for {:?}", s);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_swap_of_neighbouring_words_is_caught() {
+        for s in seeds() {
+            let w = encode(&s);
+            for i in 0..COUNT - 1 {
+                if w[i] != w[i + 1] {
+                    let mut x = w.clone();
+                    x.swap(i, i + 1);
+                    assert!(decode(&x.join(" ")).is_err(), "swap {i} of {:?} passed", s);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn swaps_further_apart_are_caught() {
+        for s in seeds().into_iter().take(60) {
+            let w = encode(&s);
+            for i in 0..COUNT {
+                for j in i + 2..COUNT {
+                    if w[i] != w[j] {
+                        let mut x = w.clone();
+                        x.swap(i, j);
+                        assert!(decode(&x.join(" ")).is_err(), "swap {i} {j} of {:?} passed", s);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn missing_extra_and_unknown_words_are_refused() {
+        let w = encode(&[7u8; 32]);
+        assert!(decode(&w[..COUNT - 1].join(" ")).is_err());
+        assert!(decode(&w[..COUNT - 2].join(" ")).is_err(), "dropping two words must not fall back to the old format");
+        let mut more = w.clone();
+        more.push(w[0]);
+        assert!(decode(&more.join(" ")).is_err());
+        assert!(decode("zzzz ".repeat(COUNT).trim()).is_err());
+        let e = decode(&w[..10].join(" ")).unwrap_err();
+        assert!(e.0.contains("26 words") && e.0.contains("24"), "{}", e.0);
+    }
+
+    #[test]
+    fn old_24_word_lists_still_work_and_say_so() {
+        for s in seeds() {
+            let old = encode_old(&s);
+            assert_eq!(old.len(), OLD_COUNT);
+            let d = decode_words(&old.join(" ")).unwrap();
+            assert_eq!(d.seed, s);
+            assert!(d.old);
+            assert_eq!(encode_old(&s)[..23], encode(&s)[..23], "the new list starts with the same 23 words");
+        }
     }
 }

@@ -36,8 +36,8 @@ Cargo puts the `ehiko` program in its `bin` folder, which is normally already on
 
 After installing, the install script runs `ehiko setup`. If you installed another way, Ehiko offers the setup before your first command, and asks again until it's done. You can also run `ehiko setup` yourself at any time. It asks about the basics:
 
-- **New or returning.** On a computer without an identity, you can start fresh or bring yours back with your recovery password or your 24 recovery words.
-- **Your recovery password.** If you're new, you choose a recovery password of at least 12 characters. It brings your identity back on any computer. Ehiko doesn't store it, so keep it in a password manager or on paper. If you press Enter instead, Ehiko makes 24 random recovery words, shows them after the password step and asks for two of them to check.
+- **New or returning.** On a computer without an identity, you can start fresh or bring yours back with your recovery password or your 26 recovery words.
+- **Your recovery password.** If you're new, you choose a recovery password of at least 12 characters. It brings your identity back on any computer. Ehiko doesn't store it, so keep it in a password manager or on paper. If you press Enter instead, Ehiko makes 26 random recovery words, shows them after the password step and asks for two of them to check.
 - **Your password.** Ehiko asks for it either when you start working or only when you bring back a backup.
 - **Your backups.** Keep compressed backups on this computer, in a folder you choose, or both.
 - **Working with a team.** Whether `ehiko save` also sends your work for review, and whether your changes go out through a random teammate's computer, so the host sees that teammate's address instead of yours.
@@ -64,7 +64,7 @@ You can also give a folder name, and Ehiko creates it for you.
 ehiko start myproject --preset just-me
 ```
 
-The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder, protected for your user account and by your password, if you set one. Your 24 recovery words are the way to move your identity to another computer or to get it back after a lost laptop, so keep them somewhere safe.
+The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder, protected for your user account and by your password, if you set one. Your 26 recovery words are the way to move your identity to another computer or to get it back after a lost laptop, so keep them somewhere safe.
 
 If the folder already contains a Git repository, Ehiko brings in its history automatically.
 

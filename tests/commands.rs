@@ -251,7 +251,7 @@ fn every_solo_command_works() {
     let o = e.run("al", "solo", &["config"]);
     t.ok("config", "shows this computer's settings", &o, &["relay"]);
     let o = e.run("al", "solo", &["recovery-code"]);
-    t.ok("recovery-code", "shows the recovery words", &o, &["Anyone who has them", "24."]);
+    t.ok("recovery-code", "shows the recovery words", &o, &["Anyone who has them", "26."]);
     let o = e.run("al", "solo", &["setup", "--status"]);
     t.ok("setup", "says whether setup was done", &o, &["not done"]);
     let o = e.run_input("al", "solo", &["protect"], &[], "pass-word-1\npass-word-1\n");

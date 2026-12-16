@@ -247,7 +247,7 @@ Ehiko does not keep a live two-way connection with GitHub, because GitHub can re
 
 ## Keeping your work safe
 
-Ehiko works like a wallet. Your identity key opens your projects. A password protects the key on this computer, and your recovery password or 24 recovery words get it back on any computer. Run `ehiko setup` to make these choices. Until you do, Ehiko offers it before each command you type in a terminal.
+Ehiko works like a wallet. Your identity key opens your projects. A password protects the key on this computer, and your recovery password or 26 recovery words get it back on any computer. Run `ehiko setup` to make these choices. Until you do, Ehiko offers it before each command you type in a terminal.
 
 ### Your password
 
@@ -262,7 +262,7 @@ If you forget the password, your recovery password or recovery words still work.
 
 During setup you choose a recovery password, and Ehiko makes your identity from it. Ehiko doesn't store it, so keep it in a password manager or on paper. Anyone who knows it can act as you, so use a long sentence that only you would think of. Extra spaces and line breaks don't matter, but capital letters do. If you skip it, Ehiko makes a random identity instead.
 
-`ehiko recovery-code` shows 24 recovery words for your identity, whichever way it was made. Write them on paper and keep them offline. On a new computer, `ehiko recover` asks for your recovery password or the words and puts your identity back. You can paste the whole printed list, numbers included.
+`ehiko recovery-code` shows 26 recovery words for your identity, whichever way it was made. Write them on paper and keep them offline. On a new computer, `ehiko recover` asks for your recovery password or the words and puts your identity back. You can paste the whole printed list, numbers included.
 
 ### Where backups go
 
@@ -278,7 +278,7 @@ The folder gets your projects, compressed, and a copy of your password file. Any
 ehiko bring-back 1 --from E:\
 ```
 
-Ehiko asks for your password. Without the password, add your recovery password or all 24 recovery words with `--words "..."`.
+Ehiko asks for your password. Without the password, add your recovery password or all 26 recovery words with `--words "..."`.
 
 In a team, the host also keeps the shared history. After you get your identity back, joining the team again brings that history back. Ideas you hadn't shared are only in your own backups.
 

@@ -299,30 +299,46 @@ pub fn looks_like_words(text: &str) -> bool {
 
 fn numbered_words(text: &str) -> Option<String> {
     let t: Vec<&str> = text.split_whitespace().collect();
-    let mut found: Vec<Option<&str>> = vec![None; 24];
+    let n_max = crate::words::COUNT;
+    let mut found: Vec<Option<&str>> = vec![None; n_max];
     for p in t.windows(2) {
-        if let Some(n) = p[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=24).contains(n)) {
+        if let Some(n) = p[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=n_max).contains(n)) {
             if p[1].chars().all(|c| c.is_alphabetic()) && found[n - 1].is_none() {
                 found[n - 1] = Some(p[1]);
             }
         }
     }
-    let all: Option<Vec<&str>> = found.into_iter().collect();
-    all.map(|w| w.join(" "))
+    let count = found.iter().take_while(|w| w.is_some()).count();
+    if found[count..].iter().any(|w| w.is_some()) || (count != n_max && count != crate::words::OLD_COUNT) {
+        return None;
+    }
+    Some(found[..count].iter().map(|w| w.unwrap()).collect::<Vec<_>>().join(" "))
+}
+
+pub enum Recovery {
+    Words,
+    OldWords,
+    Password,
+}
+
+pub fn recovery_from(text: &str) -> crate::util::Result<([u8; 32], Recovery)> {
+    let words = numbered_words(text).or_else(|| looks_like_words(text).then(|| text.to_string()));
+    if let Some(w) = words {
+        let d = crate::words::decode_words(&w)?;
+        return Ok((d.seed, if d.old { Recovery::OldWords } else { Recovery::Words }));
+    }
+    if !recovery_password_ok(text) {
+        crate::bail!("that is neither recovery words nor a recovery password of at least {RECOVERY_MIN} characters");
+    }
+    Ok((seed_from_recovery_password(text), Recovery::Password))
 }
 
 pub fn seed_from_recovery(text: &str) -> crate::util::Result<([u8; 32], bool)> {
-    if let Some(w) = numbered_words(text) {
-        return Ok((crate::words::decode(&w)?, true));
-    }
-    if looks_like_words(text) {
-        return Ok((crate::words::decode(text)?, true));
-    }
-    if !recovery_password_ok(text) {
-        crate::bail!("that is neither 24 recovery words nor a recovery password of at least {RECOVERY_MIN} characters");
-    }
-    Ok((seed_from_recovery_password(text), false))
+    let (seed, kind) = recovery_from(text)?;
+    Ok((seed, !matches!(kind, Recovery::Password)))
 }
+
+pub const OLD_WORDS_NOTE: &str = "these are 24 recovery words from an older Ehiko. Their check misses about 1 typo in 256, so write down your new 26 words:  ehiko recovery-code";
 
 const VAULT: &[u8; 4] = b"EHV1";
 
@@ -659,7 +675,7 @@ mod recovery_tests {
         let seed = [11u8; 32];
         let list = crate::words::encode(&seed);
         let grid = crate::words::grid(&seed);
-        let pasted = format!("These 24 words are your identity key. Anyone who has them can act as you.\n\n{grid}\nwhen they're stored safely:  ehiko recovery-code --saved\n");
+        let pasted = format!("These 26 words are your identity key. Anyone who has them can act as you.\n\n{grid}\nwhen they're stored safely:  ehiko recovery-code --saved\n");
         assert!(!looks_like_words(&pasted));
         assert_eq!(seed_from_recovery(&pasted).unwrap(), (seed, true));
         let column: String = list.iter().enumerate().rev().map(|(i, w)| format!("{}. {w}\n", i + 1)).collect();
@@ -672,6 +688,36 @@ mod recovery_tests {
         assert!(seed_from_recovery(&typo).is_err());
         let (_, words) = seed_from_recovery("Step 1. open the box, step 2. read the note inside it").unwrap();
         assert!(!words, "a sentence with a few numbers is still a recovery password");
+    }
+
+    #[test]
+    fn old_24_word_lists_written_by_earlier_versions_still_bring_the_same_identity_back() {
+        let old = "written oracular disk friendly edit wheel regress oblique always nonce whoever hazard capital beaver bypass mere mixed amended moose coming manifest speak cabin minimum";
+        let seed = derive_recovery("My Dog Rex ate the 2nd draft", &Params { t_cost: 3, m_kib: 1024, lanes: 1 });
+        let (got, kind) = recovery_from(old).unwrap();
+        assert_eq!(got, seed);
+        assert!(matches!(kind, Recovery::OldWords));
+        let numbered: String = old.split(' ').enumerate().map(|(i, w)| format!("{}. {w}  ", i + 1)).collect();
+        assert!(matches!(recovery_from(&numbered).unwrap(), (s, Recovery::OldWords) if s == seed));
+        let new = crate::words::encode(&seed).join(" ");
+        assert!(matches!(recovery_from(&new).unwrap(), (s, Recovery::Words) if s == seed), "the new 26 words are the same identity");
+        assert_eq!(new.split(' ').take(23).collect::<Vec<_>>(), old.split(' ').take(23).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_numbered_list_of_the_wrong_length_is_not_cut_short() {
+        let w = crate::words::encode(&[4u8; 32]);
+        let first25: String = w.iter().take(25).enumerate().map(|(i, x)| format!("{}. {x} ", i + 1)).collect();
+        assert!(recovery_from(&first25).is_err());
+        let gap: String = w.iter().enumerate().filter(|(i, _)| *i != 2).map(|(i, x)| format!("{}. {x} ", i + 1)).collect();
+        assert!(recovery_from(&gap).is_err());
+        for k in 0u8..=255 {
+            let seed = [k; 32];
+            let first24: String = crate::words::encode(&seed).iter().take(24).copied().collect::<Vec<_>>().join(" ");
+            if let Ok((got, _)) = recovery_from(&first24) {
+                assert_eq!(got, seed, "if the first 24 new words pass as an old list, they still hold the whole key");
+            }
+        }
     }
 
     #[test]
@@ -708,7 +754,7 @@ mod recovery_tests {
     fn short_answers_are_refused_with_a_clear_reason() {
         for t in ["", "   ", "short", "abcdefghijk", " a b c d e f "] {
             let e = seed_from_recovery(t).unwrap_err();
-            assert!(e.0.contains("neither 24 recovery words nor a recovery password"), "{t:?}: {}", e.0);
+            assert!(e.0.contains("neither recovery words nor a recovery password"), "{t:?}: {}", e.0);
         }
     }
 }

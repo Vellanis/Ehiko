@@ -335,7 +335,8 @@ pub fn show(a: &Args) -> Result<()> {
 fn restore_identity(a: &Args, from: Option<&Path>, owner: &str) -> Result<crate::identity::Identity> {
     use crate::identity;
     if let Some(w) = a.get("--words") {
-        let (seed, words) = crate::identity::seed_from_recovery(w)?;
+        let (seed, kind) = crate::identity::recovery_from(w)?;
+        let words = !matches!(kind, crate::identity::Recovery::Password);
         let account = a.get("--account").unwrap_or("local");
         let id = identity::Identity::from_seed(account, &seed);
         if !owner.is_empty() && owner != crate::util::hex(&id.public()) {
@@ -343,7 +344,10 @@ fn restore_identity(a: &Args, from: Option<&Path>, owner: &str) -> Result<crate:
         }
         if !identity::exists() {
             identity::save(&id)?;
-            let _ = fs::write(crate::guide::recovery_saved_path(), "confirmed\n");
+            let _ = crate::guide::mark_recovery(&kind);
+            if matches!(kind, crate::identity::Recovery::OldWords) {
+                println!("{}", crate::identity::OLD_WORDS_NOTE);
+            }
         }
         return Ok(id);
     }
@@ -363,7 +367,7 @@ fn restore_identity(a: &Args, from: Option<&Path>, owner: &str) -> Result<crate:
         let pw = identity::ask_password("your Ehiko password: ")?;
         return identity::adopt_vault(&v, &pw);
     }
-    bail!("this computer has no Ehiko identity yet. Add your recovery password or 24 recovery words:  --words \"...\"")
+    bail!("this computer has no Ehiko identity yet. Add your recovery password or recovery words:  --words \"...\"")
 }
 
 pub fn bring_back(a: &Args) -> Result<()> {

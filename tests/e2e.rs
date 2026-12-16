@@ -251,7 +251,7 @@ fn team_end_to_end() {
     c.check("recovery code kept out of captured output", carol_reg.contains("ehiko recovery-code") && recovery_code(&carol_reg).is_empty(), &carol_reg);
     let shown = e.run("carol", "carol-proj", &["recovery-code"]);
     let code = recovery_code(&shown);
-    c.check("recovery-code shows it on request", code.split(' ').count() == 24 && shown.contains("Anyone who has them"), &shown);
+    c.check("recovery-code shows it on request", code.split(' ').count() == 26 && shown.contains("Anyone who has them"), &shown);
     let o = e.run("carol", "carol-proj", &["logout"]);
     c.check("logout removes the identity", o.contains("logged out") && !e.exists("carol-home/identity"), &o);
     let o = e.run("carol", "carol-proj", &["changes"]);

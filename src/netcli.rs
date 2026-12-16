@@ -125,7 +125,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
                 println!("an admin needs to add you: `ehiko admin add {account} --groups everyone`");
             }
             if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-                println!("\nRECOVERY CODE (shown once — store it offline; it's your identity key):\n  {}\n", hex(&id.key.seed()));
+                println!("\nRECOVERY WORDS (shown once — store them offline; they are your identity key):\n\n{}", crate::words::grid(&id.key.seed()));
             } else {
                 println!("recovery code not shown because output is going to a file or another program — run `ehiko recovery-code` in a terminal to see it");
             }
@@ -135,11 +135,6 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
             let server = a.get("--server").ok_or_else(|| err!("--server ADDR required"))?;
             client::login(server, account, &password("password: ")?)?;
             println!("logged in as {account} (identity unlocked on this machine until `ehiko logout`)");
-        }
-        "recovery-code" => {
-            let id = identity::load()?;
-            eprintln!("this is your identity key — anyone who has it can act as you; store it offline and never share it");
-            println!("{}", hex(&id.key.seed()));
         }
         "logout" => {
             identity::remove()?;

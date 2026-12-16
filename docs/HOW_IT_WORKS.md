@@ -83,7 +83,7 @@ Your identity is a private key. If you chose a recovery password in setup, the k
 
 If you set a password, Ehiko also keeps the key in a password file. Your password is stretched with Argon2id into a key that opens a random vault key, and the vault key opens your identity. Changing the password only changes the first step. In `session` mode, this password file is the only copy on disk while Ehiko is locked. A copy goes with your backups, so a new computer can open them with your password.
 
-Your recovery words are the key itself in a form you can write down: 24 words from a list of 2048, with a check that catches a wrong or swapped word. The first four letters of each word are enough. Both the recovery password and the words give the same key.
+Your recovery words are the key itself in a form you can write down: 26 words from a list of 2048. The last 30 bits are a CRC check, which catches any single wrong word and any two neighbouring words swapped, and lets through about one other mistake in a billion. The first four letters of each word are enough. Ehiko 0.15.1 and older wrote 24 words with a weaker check that misses about 1 mistake in 256. Those lists still work, and Ehiko then asks you to write down the new 26 words, which hold the same key. Both the recovery password and the words give the same key.
 ### Backups
 
 Each backup holds the project's `.ehiko` folder, compressed, and a record of your unsaved files. Backups aren't encrypted. The password file that goes with them protects only your key.

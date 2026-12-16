@@ -595,7 +595,12 @@ pub fn status() -> Result<()> {
         return Ok(());
     };
     if crate::guide::recovery_reminder_needed() {
-        println!("! keep your recovery words safe: run  ehiko recovery-code  (then  ehiko recovery-code --saved)\n");
+        if crate::guide::old_words_confirmed() {
+            println!("! recovery words now have 26 words with a stronger check against typos. If you wrote down 24 words, write down the new list:  ehiko recovery-code");
+            println!("  If you use a recovery password, you don't need the words:  ehiko recovery-code --password  hides this\n");
+        } else {
+            println!("! keep your recovery words safe: run  ehiko recovery-code  (then  ehiko recovery-code --saved)\n");
+        }
     }
     let c = crate::ops::changes(&r)?;
     let n = c.added.len() + c.changed.len() + c.removed.len();

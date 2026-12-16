@@ -149,9 +149,9 @@ Security and upkeep
   setup                      choose how Ehiko works for you: recovery password, password, backups
   protect                    set or change your password
   unlock / lock              type your password to start working / lock Ehiko now
-  recover [--key TEXT]       get your identity back with your recovery password or 24 recovery words
+  recover [--key TEXT]       get your identity back with your recovery password or recovery words
   journal [--verify|--export FILE]   signed, tamper-evident record of actions on this computer
-  recovery-code [--file F|--saved]   your 24 recovery words, a printable copy, or confirm they're stored
+  recovery-code [--file F|--saved|--password]   your 26 recovery words, a printable copy, confirm they're stored, or say you use a recovery password
   upgrade [--check]          install the newest ehiko (signature-checked)
   sbom [--out FILE]          software bill of materials (CycloneDX)
   version                    which ehiko this is

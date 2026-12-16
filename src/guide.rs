@@ -872,14 +872,37 @@ pub fn recovery_saved_path() -> PathBuf {
 }
 
 pub fn recovery_reminder_needed() -> bool {
-    !recovery_saved_path().exists() && identity::peek().is_some_and(|i| i.account != "local")
+    !recovery_saved() && identity::peek().is_some_and(|i| i.account != "local" || old_words_confirmed())
+}
+
+pub fn old_words_confirmed() -> bool {
+    fs::read_to_string(recovery_saved_path()).is_ok_and(|s| s.trim() == "confirmed")
+}
+
+pub fn recovery_saved() -> bool {
+    fs::read_to_string(recovery_saved_path()).is_ok_and(|s| s.lines().any(|l| l.trim() == "words 26" || l.trim() == "password"))
+}
+
+pub fn mark_recovery(kind: &identity::Recovery) -> Result<()> {
+    let line = match kind {
+        identity::Recovery::Words => "words 26",
+        identity::Recovery::Password => "password",
+        identity::Recovery::OldWords => return Ok(()),
+    };
+    fs::create_dir_all(identity::home())?;
+    fs::write(recovery_saved_path(), format!("{line}\n"))?;
+    Ok(())
 }
 
 
 pub fn recovery_code(a: &Args) -> Result<()> {
+    if a.has("--password") {
+        mark_recovery(&identity::Recovery::Password)?;
+        println!("noted: you use a recovery password, so Ehiko won't remind you about recovery words");
+        return Ok(());
+    }
     if a.has("--saved") {
-        fs::create_dir_all(identity::home())?;
-        fs::write(recovery_saved_path(), "confirmed\n")?;
+        mark_recovery(&identity::Recovery::Words)?;
         println!("thanks — no more reminders. Keep the code somewhere offline and private.");
         return Ok(());
     }
@@ -888,7 +911,7 @@ pub fn recovery_code(a: &Args) -> Result<()> {
     if let Some(path) = a.get("--file") {
         let p = PathBuf::from(path);
         let text = format!(
-            "Ehiko recovery words\n====================\n\naccount: {}\n\n{grid}\nThese 24 words are your identity key. Anyone who has them can act as you.\nKeep them offline: print this page, then delete the file. Don't send them to anyone.\n\nTo get your identity back on a new computer:\n    ehiko recover\n",
+            "Ehiko recovery words\n====================\n\naccount: {}\n\n{grid}\nThese 26 words are your identity key. Anyone who has them can act as you.\nKeep them offline: print this page, then delete the file. Don't send them to anyone.\n\nTo get your identity back on a new computer:\n    ehiko recover\n",
             id.account
         );
         fs::write(&p, text)?;
@@ -901,7 +924,7 @@ pub fn recovery_code(a: &Args) -> Result<()> {
         println!("when it's stored:  ehiko recovery-code --saved");
         return Ok(());
     }
-    eprintln!("these 24 words are your identity key. Anyone who has them can act as you. Write them down and keep them offline\n");
+    eprintln!("these 26 words are your identity key. Anyone who has them can act as you. Write them down and keep them offline\n");
     print!("{grid}");
     eprintln!("\nwhen they're stored safely:  ehiko recovery-code --saved   (or save a printable copy: ehiko recovery-code --file recovery.txt)");
     Ok(())

@@ -51,7 +51,7 @@ If one person holds a third or more of all votes in validator mode and then disa
 - Validators see the network addresses of members who send to them, unless a teammate's computer passes the change on. `hide-sender` does this and is on by default.
 - Short invite codes need a relay. On their own network, newcomers use the full `ehiko join` line from `ehiko invite`.
 - Logging in with a host password needs a host, so members use their recovery password or recovery words on a new computer.
-- A recovery password can be guessed offline by anyone who knows your public key, such as your teammates and the host. Argon2id makes each guess slow, but a short or common password is still at risk. Use a long sentence of your own, or skip it to get 24 random words.
+- A recovery password can be guessed offline by anyone who knows your public key, such as your teammates and the host. Argon2id makes each guess slow, but a short or common password is still at risk. Use a long sentence of your own, or skip it to get 26 random words.
 
 ## Networking
 

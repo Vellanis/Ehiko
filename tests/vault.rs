@@ -11,7 +11,7 @@ const RPW: &str = "my cat sleeps on the blue piano";
 fn words_of(out: &str) -> String {
     let mut w: Vec<(usize, String)> = Vec::new();
     for t in out.split_whitespace().collect::<Vec<_>>().windows(2) {
-        if let Some(n) = t[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=24).contains(n) && t[1].chars().all(|c| c.is_ascii_lowercase())) {
+        if let Some(n) = t[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=26).contains(n) && t[1].chars().all(|c| c.is_ascii_lowercase())) {
             w.push((n, t[1].to_string()));
         }
     }
@@ -52,7 +52,7 @@ fn recovery_words() {
     c.section("the words");
     let out = e.run("ann", "p", &["recovery-code"]);
     let words = words_of(&out);
-    c.check("recovery-code shows 24 numbered words", words.split(' ').count() == 24, &out);
+    c.check("recovery-code shows 26 numbered words", words.split(' ').count() == 26, &out);
     let o = e.run("ann", "p", &["recovery-code", "--file", "../rc.txt"]);
     c.check("the printable copy has the same words", words_of(&e.read("rc.txt")) == words, &format!("{o}{}", e.read("rc.txt")));
 
@@ -69,13 +69,14 @@ fn recovery_words() {
 
     c.section("mistakes");
     let mut wrong: Vec<&str> = words.split(' ').collect();
-    wrong.swap(0, 1);
+    let i = (0..25).find(|&i| wrong[i] != wrong[i + 1]).unwrap();
+    wrong.swap(i, i + 1);
     let o = e.run("cid", ".", &["recover", "--key", &wrong.join(" ")]);
-    c.check("swapped words are caught", o.contains("don't add up") || o.contains("match"), &o);
+    c.check("swapped words are caught", o.contains("don't add up") && !e.exists("cid-home/identity"), &o);
     let o = e.run("cid", ".", &["recover", "--key", &words.split(' ').take(23).collect::<Vec<_>>().join(" ")]);
-    c.check("too few words are caught", o.contains("24 words"), &o);
+    c.check("too few words are caught", o.contains("26 words"), &o);
     let o = e.run("cid", ".", &["recover", "--key", "short"]);
-    c.check("a short answer is neither words nor a recovery password", o.contains("neither 24 recovery words"), &o);
+    c.check("a short answer is neither words nor a recovery password", o.contains("neither recovery words"), &o);
     let o = e.run("cid", ".", &["recover", "--key", &words.replacen(words.split(' ').next().unwrap(), "qqqqq", 1)]);
     c.check("an unknown word is named", o.contains("word 1"), &o);
     e.run("dee", ".", &["start", "own"]);
@@ -364,8 +365,8 @@ fn first_setup() {
 
     let mut t = Talk::start_with(&e, "ann", &mock_ollama());
     t.say("choice [1]: ", "1");
-    t.say("or Enter for 24 random words): ", "short");
-    t.say("or Enter for 24 random words): ", RPW);
+    t.say("or Enter for random recovery words): ", "short");
+    t.say("or Enter for random recovery words): ", RPW);
     t.say("type it again: ", RPW);
     t.say("choice [2]: ", "1");
     t.say("how many hours? [8]: ", "4");
@@ -402,13 +403,13 @@ fn first_setup() {
     let o = e.run("ann", ".", &["recover", "--key", RPW]);
     c.check("the recovery password is this computer's identity", o.contains("match the identity already"), &o);
     let words = words_of(&e.run_env("ann", ".", &["recovery-code"], &[("EHIKO_UNLOCK", PW)]));
-    c.check("recovery words are still there for the same identity", words.split(' ').count() == 24, &words);
+    c.check("recovery words are still there for the same identity", words.split(' ').count() == 26, &words);
     let o = e.run("ann", ".", &["recover", "--key", &words]);
     c.check("the words give the same identity as the recovery password", o.contains("match the identity already"), &o);
 
     let mut t = Talk::start(&e, "ben");
     t.say("choice [1]: ", "1");
-    t.say("or Enter for 24 random words): ", "");
+    t.say("or Enter for random recovery words): ", "");
     t.say("choice [2]: ", "3");
     t.say("have you written them down? [Y/n]: ", "n");
     t.say("keep backups on this computer? [Y/n]: ", "n");
@@ -425,10 +426,10 @@ fn first_setup() {
     c.section("a new computer, starting from the recovery password");
     let mut t = Talk::start(&e, "cid");
     t.say("choice [1]: ", "2");
-    t.say("24 recovery words: ", "too short");
-    t.say("24 recovery words: ", RPW);
+    t.say("or recovery words: ", "too short");
+    t.say("or recovery words: ", RPW);
     t.say("type it again: ", "a typo in it here");
-    t.say("24 recovery words: ", RPW);
+    t.say("or recovery words: ", RPW);
     t.say("type it again: ", RPW);
     t.say("choice [2]: ", "2");
     t.say("at least 8 characters): ", "another pass 1");
@@ -436,7 +437,7 @@ fn first_setup() {
     t.say("keep backups on this computer? [Y/n]: ", "");
     t.say("(Enter to skip): ", "");
     let out = t.finish();
-    c.check("a short answer and a typo are explained and asked again", out.contains("neither 24 recovery words") && out.contains("those don't match") && out.contains("your identity is back"), &out);
+    c.check("a short answer and a typo are explained and asked again", out.contains("neither recovery words") && out.contains("those don't match") && out.contains("your identity is back"), &out);
     c.check("it doesn't show the words again", !out.contains("have you written them down"), &out);
     let o = e.run("cid", ".", &["recover", "--key", &words]);
     c.check("this computer now has the same identity", o.contains("match the identity already"), &o);
@@ -473,9 +474,9 @@ fn recovery_password_edge_cases() {
     c.section("setup refuses weak or confusing recovery passwords");
     let mut t = Talk::start(&e, "ann");
     t.say("choice [1]: ", "1");
-    t.say("or Enter for 24 random words): ", "            ");
-    t.say("or Enter for 24 random words): ", &list);
-    t.say("or Enter for 24 random words): ", messy);
+    t.say("or Enter for random recovery words): ", "            ");
+    t.say("or Enter for random recovery words): ", &list);
+    t.say("or Enter for random recovery words): ", messy);
     t.say("type it again: ", tidy);
     t.say("choice [2]: ", "3");
     t.say("keep backups on this computer? [Y/n]: ", "");
@@ -491,7 +492,7 @@ fn recovery_password_edge_cases() {
     let cfg = e.run("ann", ".", &["config"]);
     c.check("turning off sending through a teammate is saved", cfg.contains("hide-sender   off"), &cfg);
     let ann = words_on(&e, "ann");
-    c.check("the identity has recovery words too", ann.split(' ').count() == 24, &ann);
+    c.check("the identity has recovery words too", ann.split(' ').count() == 26, &ann);
 
     c.section("recover on other computers");
     let o = e.run("bob", ".", &["recover", "--key", tidy]);
@@ -516,35 +517,76 @@ fn recovery_password_edge_cases() {
     let o = e.run("bob", ".", &["recover", "--key", "a totally different sentence"]);
     c.check("another password won't replace the identity without --force", o.contains("--force") && words_on(&e, "bob") == ann, &o);
 
+    c.section("old 24-word lists from earlier versions");
+    let old = "written oracular disk friendly edit wheel regress oblique always nonce whoever hazard capital beaver bypass mere mixed amended moose coming manifest speak cabin minimum";
+    let o = e.run("old", ".", &["recover", "--key", old]);
+    c.check("an old list still brings its identity back and asks for the new words", o.contains("your identity is back") && o.contains("24 recovery words from an older Ehiko") && o.contains("ehiko recovery-code"), &o);
+    e.run("olp", ".", &["recover", "--key", "My Dog Rex ate the 2nd draft"]);
+    c.check("it is the same identity as before", words_on(&e, "old") == words_on(&e, "olp") && words_on(&e, "old").split(' ').count() == 26, &words_on(&e, "old"));
+    let mut swapped: Vec<&str> = old.split(' ').collect();
+    swapped.swap(0, 1);
+    let o = e.run("olx", ".", &["recover", "--key", &swapped.join(" ")]);
+    c.check("a swap in this old list is caught too", o.contains("don't add up") && !e.exists("olx-home/identity"), &o);
+    c.check("until the new words are confirmed, recovery counts as not saved", !e.exists("old-home/recovery-saved"), "");
+    let mut t = Talk::start(&e, "oly");
+    t.say("choice [1]: ", "2");
+    t.say("or recovery words: ", old);
+    t.say("choice [2]: ", "3");
+    t.say("have you written them down? [Y/n]: ", "n");
+    let out = t.finish();
+    c.check("setup with an old list goes straight on to the new 26 words", out.contains("your identity is back") && out.contains("24 recovery words from an older Ehiko") && out.contains("These 26 words"), &out);
+
+    e.run("olq", ".", &["start", "oq", "--preset", "just-me"]);
+    e.write("olq-home/recovery-saved", "confirmed\n");
+    let o = e.run("olq", "oq", &[]);
+    c.check("someone who confirmed the old 24 words is asked once to write down the new list", o.contains("26 words with a stronger check"), &o);
+    c.check("and told that a recovery password needs no words", o.contains("If you use a recovery password, you don't need the words") && o.contains("recovery-code --password"), &o);
+    e.run("olq", "oq", &["recovery-code", "--saved"]);
+    let o = e.run("olq", "oq", &[]);
+    c.check("confirming the new list stops the reminder", !o.contains("recovery words") && e.read("olq-home/recovery-saved").trim() == "words 26", &o);
+    e.write("olq-home/recovery-saved", "confirmed\n");
+    let o = e.run("olq", "oq", &["recovery-code", "--password"]);
+    let after = e.run("olq", "oq", &[]);
+    c.check("saying you use a recovery password stops it too, without showing any words", o.contains("won't remind you") && !o.contains(" 1. ") && !after.contains("recovery words") && e.read("olq-home/recovery-saved").trim() == "password", &format!("{o}{after}"));
+
+    c.section("typing a recovery password at ehiko recover");
+    let ask = [("EHIKO_INTERACTIVE", "1")];
+    let o = e.run_input("ty", ".", &["recover"], &ask, "My Dog Rex ate the 2nd draft\nMy Dog Rex ate the 2nd drafts\n");
+    c.check("a typo in the second entry changes nothing", o.contains("don't match") && !e.exists("ty-home/identity"), &o);
+    let o = e.run_input("ty", ".", &["recover"], &ask, "My Dog Rex ate the 2nd draft\n My Dog Rex  ate the 2nd draft\n");
+    c.check("two matching entries bring the identity back", o.contains("your identity is back") && words_on(&e, "ty") == ann, &o);
+    let o = e.run_input("tw", ".", &["recover"], &ask, &format!("{ann}\n"));
+    c.check("recovery words are asked only once, since their check catches typos", o.contains("your identity is back") && !o.contains("type it again"), &o);
+
     c.section("setup again");
     let mut t = Talk::start(&e, "ann");
     t.say("choice [2]: ", "3");
     let out = t.finish();
-    c.check("a second setup doesn't show the words when recovery is saved", out.contains("already has your identity") && !out.contains("These 24 words") && !out.contains("have you written them down"), &out);
+    c.check("a second setup doesn't show the words when recovery is saved", out.contains("already has your identity") && !out.contains("These 26 words") && !out.contains("have you written them down"), &out);
     c.check("and it keeps the same identity", words_on(&e, "ann") == ann, "");
 
     c.section("giving up");
     let mut t = Talk::start(&e, "cat");
     t.say("choice [1]: ", "2");
-    t.say("24 recovery words: ", "short");
-    t.say("24 recovery words: ", "");
-    t.say("24 recovery words: ", "still short");
+    t.say("or recovery words: ", "short");
+    t.say("or recovery words: ", "");
+    t.say("or recovery words: ", "still short");
     let out = t.finish();
     c.check("three wrong answers stop with a way forward", out.contains("ehiko recover") && !e.exists("cat-home/identity"), &out);
     let mut t = Talk::start(&e, "dan");
     t.say("choice [1]: ", "1");
     for _ in 0..3 {
-        t.say("or Enter for 24 random words): ", "too short");
+        t.say("or Enter for random recovery words): ", "too short");
     }
     t.say("choice [2]: ", "3");
     t.say("have you written them down? [Y/n]: ", "n");
     let out = t.finish();
-    c.check("three short recovery passwords fall back to random words", out.contains("random recovery words for you instead") && out.contains("These 24 words"), &out);
+    c.check("three short recovery passwords fall back to random words", out.contains("random recovery words for you instead") && out.contains("These 26 words"), &out);
     let mut t = Talk::start(&e, "dot");
     t.say("choice [1]: ", "1");
-    t.say("or Enter for 24 random words): ", "first long sentence here");
+    t.say("or Enter for random recovery words): ", "first long sentence here");
     t.say("type it again: ", "first long sentence herE");
-    t.say("or Enter for 24 random words): ", "first long sentence here");
+    t.say("or Enter for random recovery words): ", "first long sentence here");
     t.say("type it again: ", "first long sentence here");
     t.say("choice [2]: ", "3");
     let out = t.finish();

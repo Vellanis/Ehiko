@@ -114,19 +114,26 @@ pub fn lock(_a: &Args) -> Result<()> {
 }
 
 pub fn recover_local(a: &Args) -> Result<()> {
+    let mut typed = false;
     let text = match a.get("--key") {
         Some(k) => k.to_string(),
         None => {
             if !interactive() && std::env::var("EHIKO_RECOVERY").is_err() {
-                bail!("give your recovery password or 24 recovery words with  --key \"...\"");
+                bail!("give your recovery password or recovery words with  --key \"...\"");
             }
             match std::env::var("EHIKO_RECOVERY") {
                 Ok(v) => v,
-                Err(_) => hidden_line("your recovery password or 24 recovery words: ")?,
+                Err(_) => {
+                    typed = true;
+                    hidden_line("your recovery password or recovery words: ")?
+                }
             }
         }
     };
-    let (seed, _) = identity::seed_from_recovery(&text)?;
+    let (seed, kind) = identity::recovery_from(&text)?;
+    if typed && matches!(kind, identity::Recovery::Password) && identity::normalize_recovery(&hidden_line("type it again: ")?) != identity::normalize_recovery(&text) {
+        bail!("the two don't match, so nothing was changed. Try again with  ehiko recover");
+    }
     let account = a.pos.first().cloned().unwrap_or_else(|| "local".into());
     if identity::exists() {
         let same = identity::peek().map(|i| i.key.seed() == seed);
@@ -141,8 +148,11 @@ pub fn recover_local(a: &Args) -> Result<()> {
     }
     let id = Identity::from_seed(&account, &seed);
     identity::save(&id)?;
-    fs::write(crate::guide::recovery_saved_path(), "confirmed\n")?;
+    crate::guide::mark_recovery(&kind)?;
     println!("your identity is back on this computer");
+    if matches!(kind, identity::Recovery::OldWords) {
+        println!("{}", identity::OLD_WORDS_NOTE);
+    }
     println!("next: set a password with  ehiko protect, then bring back a project with  ehiko bring-back --from FOLDER");
     Ok(())
 }
@@ -181,7 +191,7 @@ fn choice(prompt: &str, max: usize, default: usize) -> Result<usize> {
 
 fn start_step() -> Result<bool> {
     if identity::exists() {
-        if crate::guide::recovery_saved_path().exists() {
+        if crate::guide::recovery_saved() {
             println!("\n   This computer already has your identity, and your recovery is saved. See your recovery");
             println!("   words with  ehiko recovery-code");
             return Ok(false);
@@ -190,21 +200,25 @@ fn start_step() -> Result<bool> {
     }
     println!("\n   Are you new to Ehiko, or do you have a recovery password or recovery words from another computer?");
     println!("     1  I'm new");
-    println!("     2  I have my recovery password or my 24 recovery words");
+    println!("     2  I have my recovery password or my recovery words");
     if choice("   choice [1]: ", 2, 1)? != 2 {
         return recovery_step();
     }
     for _ in 0..3 {
-        let w = hidden_line("   your recovery password or 24 recovery words: ")?;
-        match identity::seed_from_recovery(&w) {
-            Ok((seed, words)) => {
-                if !words && identity::normalize_recovery(&hidden_line("   type it again: ")?) != identity::normalize_recovery(&w) {
+        let w = hidden_line("   your recovery password or recovery words: ")?;
+        match identity::recovery_from(&w) {
+            Ok((seed, kind)) => {
+                if matches!(kind, identity::Recovery::Password) && identity::normalize_recovery(&hidden_line("   type it again: ")?) != identity::normalize_recovery(&w) {
                     println!("   those don't match. Try again");
                     continue;
                 }
                 identity::save(&Identity::from_seed("local", &seed))?;
-                fs::write(crate::guide::recovery_saved_path(), "confirmed\n")?;
+                crate::guide::mark_recovery(&kind)?;
                 println!("   your identity is back. Bring a project back later with  ehiko bring-back 1 --from FOLDER");
+                if matches!(kind, identity::Recovery::OldWords) {
+                    println!("   {}", identity::OLD_WORDS_NOTE.replace("  ehiko recovery-code", " they come up next"));
+                    return Ok(true);
+                }
                 return Ok(false);
             }
             Err(e) => println!("   {}", e.0),
@@ -219,7 +233,7 @@ fn recovery_step() -> Result<bool> {
     println!("   so keep it in a password manager or on paper. Anyone who knows it can act as you, so use a");
     println!("   long sentence that only you would think of.");
     for _ in 0..3 {
-        let a = hidden_line(&format!("   recovery password (at least {} characters, or Enter for 24 random words): ", identity::RECOVERY_MIN))?;
+        let a = hidden_line(&format!("   recovery password (at least {} characters, or Enter for random recovery words): ", identity::RECOVERY_MIN))?;
         if a.is_empty() {
             identity_or_new()?;
             println!("   Ehiko made random recovery words for you. They come up after the password");
@@ -238,7 +252,7 @@ fn recovery_step() -> Result<bool> {
             continue;
         }
         identity::save(&Identity::from_seed("local", &identity::seed_from_recovery_password(&a)))?;
-        fs::write(crate::guide::recovery_saved_path(), "confirmed\n")?;
+        crate::guide::mark_recovery(&identity::Recovery::Password)?;
         println!("   your recovery password is set. Ehiko doesn't show it again");
         return Ok(false);
     }
@@ -294,13 +308,14 @@ fn words_step() -> Result<()> {
     let id = identity_or_new()?;
     let seed = id.key.seed();
     head("Your recovery words");
-    println!("   These 24 words are your identity key. With them you can get your identity back on any");
+    println!("   These 26 words are your identity key. With them you can get your identity back on any");
     println!("   computer. Write them on paper and keep them offline. Anyone who has them can act as you.\n");
     for l in crate::words::grid(&seed).lines() {
         println!("   {l}");
     }
     let words = crate::words::encode(&seed);
-    let picks = [(crate::crypto::rng::below(12)) as usize, 12 + crate::crypto::rng::below(12) as usize];
+    let half = (crate::words::COUNT / 2) as u64;
+    let picks = [crate::crypto::rng::below(half) as usize, half as usize + crate::crypto::rng::below(half) as usize];
     for _ in 0..2 {
         if !yes("\n   have you written them down? [Y/n]: ", true)? {
             println!("   see them again later with  ehiko recovery-code");
@@ -314,7 +329,7 @@ fn words_step() -> Result<()> {
             }
         }
         if right {
-            fs::write(crate::guide::recovery_saved_path(), "confirmed\n")?;
+            crate::guide::mark_recovery(&identity::Recovery::Words)?;
             println!("   thanks, those are right");
             return Ok(());
         }

@@ -306,13 +306,13 @@ pub fn first_hex8(out: &str) -> String {
 pub fn recovery_code(out: &str) -> String {
     let mut w: Vec<(usize, String)> = Vec::new();
     for t in out.split_whitespace().collect::<Vec<_>>().windows(2) {
-        if let Some(n) = t[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=24).contains(n) && t[1].chars().all(|c| c.is_ascii_lowercase())) {
+        if let Some(n) = t[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=26).contains(n) && t[1].chars().all(|c| c.is_ascii_lowercase())) {
             w.push((n, t[1].to_string()));
         }
     }
     w.sort();
     w.dedup_by_key(|x| x.0);
-    if w.len() != 24 {
+    if w.len() != 26 {
         return String::new();
     }
     w.into_iter().map(|x| x.1).collect::<Vec<_>>().join(" ")
