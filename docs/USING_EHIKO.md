@@ -247,7 +247,7 @@ Ehiko does not keep a live two-way connection with GitHub, because GitHub can re
 
 ## Keeping your work safe
 
-Ehiko works like a wallet. Your identity key opens your projects. A password protects the key on this computer, and 24 recovery words get it back on any computer. Run `ehiko setup` to make these choices. Until you do, Ehiko offers it before each command you type in a terminal.
+Ehiko works like a wallet. Your identity key opens your projects. A password protects the key on this computer, and your recovery password or 24 recovery words get it back on any computer. Run `ehiko setup` to make these choices. Until you do, Ehiko offers it before each command you type in a terminal.
 
 ### Your password
 
@@ -256,11 +256,13 @@ Set it with `ehiko protect`. You choose when Ehiko asks for it:
 - `ehiko config ask-password restore` asks only when you bring back a backup. Day to day, nothing changes.
 - `ehiko config ask-password session` asks when you start working, then stays unlocked for the hours in `ehiko config unlock-hours`. `ehiko lock` locks it sooner. With `unlock-hours 0`, Ehiko asks for each command.
 
-If you forget the password, your recovery words still work.
+If you forget the password, your recovery password or recovery words still work.
 
-### Your recovery words
+### Your recovery password and words
 
-`ehiko recovery-code` shows them. Write them on paper and keep them offline. Anyone who has them can act as you. On a new computer, `ehiko recover` asks for them and puts your identity back.
+During setup you choose a recovery password, and Ehiko makes your identity from it. Ehiko doesn't store it, so keep it in a password manager or on paper. Anyone who knows it can act as you, so use a long sentence that only you would think of. Extra spaces and line breaks don't matter, but capital letters do. If you skip it, Ehiko makes a random identity instead.
+
+`ehiko recovery-code` shows 24 recovery words for your identity, whichever way it was made. Write them on paper and keep them offline. On a new computer, `ehiko recover` asks for your recovery password or the words and puts your identity back. You can paste the whole printed list, numbers included.
 
 ### Where backups go
 
@@ -276,7 +278,7 @@ The folder gets your projects, compressed, and a copy of your password file. Any
 ehiko bring-back 1 --from E:\
 ```
 
-Ehiko asks for your password. Without the password, add your recovery words with `--words "WORD WORD"`, all 24 of them.
+Ehiko asks for your password. Without the password, add your recovery password or all 24 recovery words with `--words "..."`.
 
 In a team, the host also keeps the shared history. After you get your identity back, joining the team again brings that history back. Ideas you hadn't shared are only in your own backups.
 

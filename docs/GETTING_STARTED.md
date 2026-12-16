@@ -36,15 +36,15 @@ Cargo puts the `ehiko` program in its `bin` folder, which is normally already on
 
 After installing, the install script runs `ehiko setup`. If you installed another way, Ehiko offers the setup before your first command, and asks again until it's done. You can also run `ehiko setup` yourself at any time. It asks about the basics:
 
-- **New or returning.** On a computer without an identity, you can start fresh or bring yours back with your 24 recovery words.
+- **New or returning.** On a computer without an identity, you can start fresh or bring yours back with your recovery password or your 24 recovery words.
+- **Your recovery password.** If you're new, you choose a recovery password of at least 12 characters. It brings your identity back on any computer. Ehiko doesn't store it, so keep it in a password manager or on paper. If you press Enter instead, Ehiko makes 24 random recovery words, shows them after the password step and asks for two of them to check.
 - **Your password.** Ehiko asks for it either when you start working or only when you bring back a backup.
-- **Your recovery words.** Write the 24 words on paper. Ehiko asks for two of them to check.
 - **Your backups.** Keep compressed backups on this computer, in a folder you choose, or both.
-- **Working with a team.** Whether `ehiko save` also sends your work for review, and whether your changes go out through a teammate's computer so the host can't tell who sent them.
+- **Working with a team.** Whether `ehiko save` also sends your work for review, and whether your changes go out through a random teammate's computer, so the host sees that teammate's address instead of yours.
 - **Your network.** Whether this computer keeps a copy of the team's history for teammates, asks your router to open a port, finds teammates on your network, and which relay to use.
 - **The assistant.** If a model server runs on your computer, setup offers to use it for the assistant.
 
-At the end, setup lists the commands for more choices, such as `ehiko config` for this computer and `ehiko settings` for your team. It then asks whether you want to follow Akim Kern, who makes Ehiko, on X or LinkedIn for news about new versions. It prints the links you choose. Press Enter to skip.
+At the end, setup lists the commands for more choices, such as `ehiko config` for this computer and `ehiko settings` for your team. It then shows the X and LinkedIn pages of Akim Kern, who built Ehiko, where you can subscribe for updates, and the GitHub page, where you can star Ehiko.
 
 ### Keeping Ehiko up to date
 

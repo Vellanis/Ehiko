@@ -27,6 +27,10 @@ pub fn delegate_base(epoch: u64) -> Point {
     tag_base(&c)
 }
 
+pub fn delegation_id(dl: &Delegation) -> [u8; 32] {
+    hash_parts("ehiko 2026 delegation id", &[&dl.epoch.to_le_bytes(), dl.to.as_bytes(), &dl.proof.c0.to_bytes()])
+}
+
 pub fn delegate_message(epoch: u64, to: &str) -> Hash {
     hash_parts("ehiko 2026 delegate", &[&epoch.to_le_bytes(), to.as_bytes()])
 }
@@ -664,6 +668,7 @@ pub struct OrgState {
     pub consensus: bool,
     pub delegations: BTreeMap<[u8; 32], String>,
     pub prev_delegations: BTreeMap<[u8; 32], String>,
+    pub delegation_seen: std::collections::BTreeSet<[u8; 32]>,
     pub epoch_start: u64,
     pub validators: BTreeMap<String, (String, [u8; 32])>,
     pub kem: BTreeMap<[u8; 32], Vec<u8>>,
@@ -922,6 +927,9 @@ impl OrgState {
                 if dl.epoch != self.epoch {
                     bail!("stale epoch");
                 }
+                if self.delegation_seen.contains(&delegation_id(dl)) {
+                    bail!("that delegation is already included");
+                }
                 if !self.members.contains_key(&dl.to) {
                     bail!("{} isn't a member", dl.to);
                 }
@@ -1104,7 +1112,9 @@ impl OrgState {
                     }
                 }
                 Entry::Delegate(dl) if dl.epoch == self.epoch => {
-                    self.delegations.insert(dl.proof.tag_id(0), dl.to.clone());
+                    if self.delegation_seen.insert(delegation_id(&dl)) {
+                        self.delegations.insert(dl.proof.tag_id(0), dl.to.clone());
+                    }
                 }
                 Entry::Signed(s) => {
                     if let SignedBody::KemKey { ek } = &s.body {
@@ -1137,6 +1147,7 @@ impl OrgState {
             if !self.delegations.is_empty() {
                 self.prev_delegations = std::mem::take(&mut self.delegations);
             }
+            self.delegation_seen.clear();
             self.epoch_start = height;
             let members = self.members.clone();
             self.validators.retain(|a, _| members.contains_key(a));

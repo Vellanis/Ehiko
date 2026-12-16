@@ -58,7 +58,7 @@ Download the Ehiko program from the [releases page](https://github.com/Vellanis/
 
 If a project folder is deleted by accident, open an empty folder in the same place and click **Start a project here**. Ehiko offers to bring the project back from its backup, with the unsaved edits it had. Ehiko also hides its own files from Git.
 
-The first time, the extension offers **Set up**, which opens Ehiko's setup in a terminal. There you choose a password, write down your 24 recovery words and pick where backups go, such as a USB stick. If you choose to unlock once per session, the extension asks for your password when Ehiko is locked. **ehiko: Lock now** locks it again.
+The first time, the extension offers **Set up**, which opens Ehiko's setup in a terminal. There you choose a recovery password and a password, and pick where backups go, such as a USB stick. If you choose to unlock once per session, the extension asks for your password when Ehiko is locked. **ehiko: Lock now** locks it again.
 
 ## Learn more
 

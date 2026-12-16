@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PW: &str = "correct horse";
+const RPW: &str = "my cat sleeps on the blue piano";
 
 fn words_of(out: &str) -> String {
     let mut w: Vec<(usize, String)> = Vec::new();
@@ -71,8 +72,10 @@ fn recovery_words() {
     wrong.swap(0, 1);
     let o = e.run("cid", ".", &["recover", "--key", &wrong.join(" ")]);
     c.check("swapped words are caught", o.contains("don't add up") || o.contains("match"), &o);
-    let o = e.run("cid", ".", &["recover", "--key", "apple banana"]);
+    let o = e.run("cid", ".", &["recover", "--key", &words.split(' ').take(23).collect::<Vec<_>>().join(" ")]);
     c.check("too few words are caught", o.contains("24 words"), &o);
+    let o = e.run("cid", ".", &["recover", "--key", "short"]);
+    c.check("a short answer is neither words nor a recovery password", o.contains("neither 24 recovery words"), &o);
     let o = e.run("cid", ".", &["recover", "--key", &words.replacen(words.split(' ').next().unwrap(), "qqqqq", 1)]);
     c.check("an unknown word is named", o.contains("word 1"), &o);
     e.run("dee", ".", &["start", "own"]);
@@ -361,63 +364,34 @@ fn first_setup() {
 
     let mut t = Talk::start_with(&e, "ann", &mock_ollama());
     t.say("choice [1]: ", "1");
+    t.say("or Enter for 24 random words): ", "short");
+    t.say("or Enter for 24 random words): ", RPW);
+    t.say("type it again: ", RPW);
     t.say("choice [2]: ", "1");
     t.say("how many hours? [8]: ", "4");
     t.say("at least 8 characters): ", PW);
     t.say("type it again: ", PW);
-    t.wait_for("have you written them down? [Y/n]: ");
-    let start = Instant::now();
-    let shown = loop {
-        let all = t.seen.lock().unwrap().clone();
-        if words_of(&all).split(' ').count() == 24 || start.elapsed() > Duration::from_secs(10) {
-            break all;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    t.child.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
-    let words: Vec<String> = words_of(&shown).split(' ').map(|s| s.to_string()).collect();
-    for _ in 0..2 {
-        t.wait_for("type word ");
-        let n: usize = {
-            let start = Instant::now();
-            loop {
-                let s = t.seen.lock().unwrap();
-                if let Some(end) = s[t.used..].find(':') {
-                    let num = s[t.used..t.used + end].trim().parse().unwrap_or(0);
-                    drop(s);
-                    t.used += end + 1;
-                    break num;
-                }
-                drop(s);
-                assert!(start.elapsed() < Duration::from_secs(10));
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        };
-        let input = t.child.stdin.as_mut().unwrap();
-        input.write_all(format!("{}\n", words.get(n.wrapping_sub(1)).cloned().unwrap_or_default()).as_bytes()).unwrap();
-        input.flush().unwrap();
-    }
     t.say("keep backups on this computer? [Y/n]: ", "");
     t.say("(Enter to skip): ", &e.path("drive").to_string_lossy());
     t.say("share your work when you save? [Y/n]: ", "n");
-    t.say("send changes through a teammate? [Y/n]: ", "");
+    t.say("through a teammate's computer? [Y/n]: ", "");
     t.say("pass changes on for teammates? [Y/n]: ", "");
     t.say("can reach this computer? [Y/n]: ", "n");
     t.say("by invite code? [Y/n]: ", "");
     t.say("(Enter to skip): ", "203.0.113.9:7071");
     t.say("use llama3.2:latest for the assistant? [Y/n]: ", "");
-    t.say("choice (Enter to skip): ", "3");
     let out = t.finish();
 
     c.section("what setup asked and did");
-    c.check("the steps are numbered in order", ["1. Your password", "2. Your recovery words", "3. Your backups", "4. Working with a team", "5. Your network", "6. The assistant"].iter().all(|x| out.contains(x)), &out);
+    c.check("the steps are numbered in order", ["1. Your recovery password", "2. Your password", "3. Your backups", "4. Working with a team", "5. Your network", "6. The assistant"].iter().all(|x| out.contains(x)), &out);
     c.check("it finds a model server on this computer", out.contains("found a model server on this computer with: llama3.2:latest, coder") && out.contains("the assistant uses llama3.2:latest"), &out);
     c.check("the assistant model is saved", e.read("ann-home/model").trim() == "llama3.2:latest" && e.read("ann-home/ai/models.json").contains("\"default\":\"local\""), &e.read("ann-home/ai/models.json"));
-    c.check("it shows 24 recovery words", words.len() == 24, &shown);
-    c.check("checking two words marks them as written down", out.contains("those are right") && e.exists("ann-home/recovery-saved"), &out);
+    c.check("a short recovery password is refused", out.contains("use at least 12 characters"), &out);
+    c.check("a chosen recovery password needs no words to write down", out.contains("your recovery password is set") && !out.contains("have you written them down") && e.exists("ann-home/recovery-saved"), &out);
+    c.check("the sharing question explains what the host and the teammate see", out.contains("the teammate's address instead of yours") && out.contains("can see that it came from your computer") && out.contains("send your changes through a teammate's computer?"), &out);
     c.check("it lists the commands for more choices", out.contains("ehiko config") && out.contains("ehiko settings") && out.contains("ehiko ai allow"), &out);
-    c.check("it finishes, then asks to follow the founder on X and LinkedIn", out.contains("Finished. Ehiko is set up.") && out.contains("Do you want to follow him for updates?") && out.contains("https://x.com/akim_kern") && out.contains("https://www.linkedin.com/in/akim-kern-9a1850343/"), &out);
-    c.check("choosing both prints both links", out.contains("follow on X: https://x.com/akim_kern") && out.contains("follow on LinkedIn: https://www.linkedin.com/in/akim-kern-9a1850343/"), &out);
+    c.check("it finishes with the founder's links, without a question", out.contains("Finished. Ehiko is set up.") && out.contains("Akim Kern built Ehiko. Subscribe for updates on X and LinkedIn") && out.contains("https://x.com/akim_kern") && out.contains("https://www.linkedin.com/in/akim-kern-9a1850343/") && !out.contains("Enter to skip): \n"), &out);
+    c.check("it asks to star the GitHub repo", out.contains("please star it on GitHub") && out.contains("https://github.com/Vellanis/Ehiko"), &out);
     let cfg = e.run("ann", ".", &["config"]);
     c.check("the choices are saved", cfg.contains("session") && cfg.contains("unlock-hours  4") && cfg.contains("drive"), &cfg);
     c.check("the team and network choices are saved", cfg.contains("autoshare     off") && cfg.contains("upnp          off") && cfg.contains("hide-sender   on") && cfg.contains("203.0.113.9:7071"), &cfg);
@@ -425,11 +399,16 @@ fn first_setup() {
     c.check("the backup folder has the password file", e.exists("drive/ehiko-backups/identity.vault"), "");
     let o = e.run("ann", ".", &["setup", "--status"]);
     c.check("afterwards, the status says done", o.trim() == "done", &o);
-    let o = e.run("ann", ".", &["recover", "--key", &words.join(" ")]);
-    c.check("the shown words are this computer's identity", o.contains("match the identity already"), &o);
+    let o = e.run("ann", ".", &["recover", "--key", RPW]);
+    c.check("the recovery password is this computer's identity", o.contains("match the identity already"), &o);
+    let words = words_of(&e.run_env("ann", ".", &["recovery-code"], &[("EHIKO_UNLOCK", PW)]));
+    c.check("recovery words are still there for the same identity", words.split(' ').count() == 24, &words);
+    let o = e.run("ann", ".", &["recover", "--key", &words]);
+    c.check("the words give the same identity as the recovery password", o.contains("match the identity already"), &o);
 
     let mut t = Talk::start(&e, "ben");
     t.say("choice [1]: ", "1");
+    t.say("or Enter for 24 random words): ", "");
     t.say("choice [2]: ", "3");
     t.say("have you written them down? [Y/n]: ", "n");
     t.say("keep backups on this computer? [Y/n]: ", "n");
@@ -437,25 +416,29 @@ fn first_setup() {
     let out = t.finish();
     c.section("skipping the choices");
     c.check("no password is fine", !e.exists("ben-home/identity.vault") && out.contains("no password"), &out);
-    c.check("the other questions keep their defaults when skipped", out.contains("no model server found") && out.contains("The links are also on https://ehiko.org"), &out);
+    c.check("skipping the recovery password gives random words", out.contains("Ehiko made random recovery words") && out.contains("have you written them down"), &out);
+    c.check("the other questions keep their defaults when skipped", out.contains("no model server found"), &out);
     c.check("not checking the words leaves the reminder", !e.exists("ben-home/recovery-saved"), &out);
     let cfg = e.run("ben", ".", &["config"]);
     c.check("the backup choice is saved", cfg.contains("backup-here   off"), &cfg);
 
-    c.section("a new computer, starting from the words");
+    c.section("a new computer, starting from the recovery password");
     let mut t = Talk::start(&e, "cid");
     t.say("choice [1]: ", "2");
-    t.say("your 24 recovery words: ", "not the right words");
-    t.say("your 24 recovery words: ", &words.join(" "));
+    t.say("24 recovery words: ", "too short");
+    t.say("24 recovery words: ", RPW);
+    t.say("type it again: ", "a typo in it here");
+    t.say("24 recovery words: ", RPW);
+    t.say("type it again: ", RPW);
     t.say("choice [2]: ", "2");
     t.say("at least 8 characters): ", "another pass 1");
     t.say("type it again: ", "another pass 1");
     t.say("keep backups on this computer? [Y/n]: ", "");
     t.say("(Enter to skip): ", "");
     let out = t.finish();
-    c.check("wrong words are explained and asked again", out.contains("24 words") && out.contains("your identity is back"), &out);
+    c.check("a short answer and a typo are explained and asked again", out.contains("neither 24 recovery words") && out.contains("those don't match") && out.contains("your identity is back"), &out);
     c.check("it doesn't show the words again", !out.contains("have you written them down"), &out);
-    let o = e.run("cid", ".", &["recover", "--key", &words.join(" ")]);
+    let o = e.run("cid", ".", &["recover", "--key", &words]);
     c.check("this computer now has the same identity", o.contains("match the identity already"), &o);
     c.check("with its own password", e.exists("cid-home/identity.vault"), "");
 
@@ -472,5 +455,121 @@ fn first_setup() {
     c.check("saying yes runs setup, then the command", o.contains("Finished.") && o.contains("now running  ehiko history"), &o);
     let o = e.run_input("dee", "p", &["history"], &ask, "");
     c.check("once set up, it doesn't ask", !o.contains("isn't set up yet"), &o);
+    c.finish();
+}
+
+fn words_on(e: &Env, user: &str) -> String {
+    words_of(&e.run(user, ".", &["recovery-code"]))
+}
+
+#[test]
+fn recovery_password_edge_cases() {
+    let mut e = Env::new("vault-recovery-edges");
+    let mut c = Checks::new();
+    let list = ehiko::words::encode(&[5u8; 32]).join(" ");
+    let messy = "  My Dog Rex   ate the 2nd draft \r";
+    let tidy = "My Dog Rex ate the 2nd draft";
+
+    c.section("setup refuses weak or confusing recovery passwords");
+    let mut t = Talk::start(&e, "ann");
+    t.say("choice [1]: ", "1");
+    t.say("or Enter for 24 random words): ", "            ");
+    t.say("or Enter for 24 random words): ", &list);
+    t.say("or Enter for 24 random words): ", messy);
+    t.say("type it again: ", tidy);
+    t.say("choice [2]: ", "3");
+    t.say("keep backups on this computer? [Y/n]: ", "");
+    t.say("(Enter to skip): ", "");
+    t.say("share your work when you save? [Y/n]: ", "");
+    t.say("through a teammate's computer? [Y/n]: ", "n");
+    let out = t.finish();
+    c.check("only spaces count as too short", out.contains("use at least 12 characters"), &out);
+    c.check("a list of recovery words can't be a recovery password", out.contains("looks like a list of recovery words"), &out);
+    c.check("extra spaces and a Windows line ending still match the second time", out.contains("your recovery password is set"), &out);
+    c.check("no words to write down", !out.contains("have you written them down"), &out);
+    c.check("setup ends without waiting for an answer", out.trim_end().ends_with("https://github.com/Vellanis/Ehiko"), &out);
+    let cfg = e.run("ann", ".", &["config"]);
+    c.check("turning off sending through a teammate is saved", cfg.contains("hide-sender   off"), &cfg);
+    let ann = words_on(&e, "ann");
+    c.check("the identity has recovery words too", ann.split(' ').count() == 24, &ann);
+
+    c.section("recover on other computers");
+    let o = e.run("bob", ".", &["recover", "--key", tidy]);
+    c.check("the tidy password brings the same identity back", o.contains("your identity is back") && words_on(&e, "bob") == ann, &o);
+    let o = e.run("bea", ".", &["recover", "--key", "\tMy Dog Rex\nate the 2nd draft   "]);
+    c.check("tabs, new lines and extra spaces don't matter", o.contains("your identity is back") && words_on(&e, "bea") == ann, &o);
+    e.run("bia", ".", &["recover", "--key", "my dog rex ate the 2nd draft"]);
+    c.check("capital letters do matter", words_on(&e, "bia") != ann, &words_on(&e, "bia"));
+    let o = e.run_env("bo", ".", &["recover"], &[("EHIKO_RECOVERY", tidy)]);
+    c.check("EHIKO_RECOVERY works for scripts", o.contains("your identity is back") && words_on(&e, "bo") == ann, &o);
+    let grid = e.run("ann", ".", &["recovery-code"]);
+    let o = e.run("bu", ".", &["recover", "--key", &grid]);
+    c.check("the printed list with its numbers can be pasted as it is", o.contains("your identity is back") && words_on(&e, "bu") == ann, &o);
+    let o = e.run("by", ".", &["recover", "--key", &ann.to_uppercase()]);
+    c.check("recovery words in capitals work", o.contains("your identity is back") && words_on(&e, "by") == ann, &o);
+    let mut wrong: Vec<&str> = ann.split(' ').collect();
+    wrong[9] = "zzzzzz";
+    let o = e.run("bx", ".", &["recover", "--key", &wrong.join(" ")]);
+    c.check("a wrong recovery word is named and nothing is saved", o.contains("word 10") && !e.exists("bx-home/identity"), &o);
+    let o = e.run("bz", ".", &["recover", "--key", &list]);
+    c.check("a list of words is read as recovery words, not as a password", o.contains("your identity is back") && words_on(&e, "bz") == list, &o);
+    let o = e.run("bob", ".", &["recover", "--key", "a totally different sentence"]);
+    c.check("another password won't replace the identity without --force", o.contains("--force") && words_on(&e, "bob") == ann, &o);
+
+    c.section("setup again");
+    let mut t = Talk::start(&e, "ann");
+    t.say("choice [2]: ", "3");
+    let out = t.finish();
+    c.check("a second setup doesn't show the words when recovery is saved", out.contains("already has your identity") && !out.contains("These 24 words") && !out.contains("have you written them down"), &out);
+    c.check("and it keeps the same identity", words_on(&e, "ann") == ann, "");
+
+    c.section("giving up");
+    let mut t = Talk::start(&e, "cat");
+    t.say("choice [1]: ", "2");
+    t.say("24 recovery words: ", "short");
+    t.say("24 recovery words: ", "");
+    t.say("24 recovery words: ", "still short");
+    let out = t.finish();
+    c.check("three wrong answers stop with a way forward", out.contains("ehiko recover") && !e.exists("cat-home/identity"), &out);
+    let mut t = Talk::start(&e, "dan");
+    t.say("choice [1]: ", "1");
+    for _ in 0..3 {
+        t.say("or Enter for 24 random words): ", "too short");
+    }
+    t.say("choice [2]: ", "3");
+    t.say("have you written them down? [Y/n]: ", "n");
+    let out = t.finish();
+    c.check("three short recovery passwords fall back to random words", out.contains("random recovery words for you instead") && out.contains("These 24 words"), &out);
+    let mut t = Talk::start(&e, "dot");
+    t.say("choice [1]: ", "1");
+    t.say("or Enter for 24 random words): ", "first long sentence here");
+    t.say("type it again: ", "first long sentence herE");
+    t.say("or Enter for 24 random words): ", "first long sentence here");
+    t.say("type it again: ", "first long sentence here");
+    t.say("choice [2]: ", "3");
+    let out = t.finish();
+    c.check("a typo in the second try is caught and asked again", out.contains("the two don't match") && out.contains("your recovery password is set"), &out);
+    let o = e.run("dix", ".", &["recover", "--key", "first long sentence here"]);
+    c.check("and the right one is kept", o.contains("your identity is back") && words_on(&e, "dix") == words_on(&e, "dot"), &o);
+
+    c.section("bringing a backup back with a recovery password");
+    e.extra.push(("EHIKO_BACKUP".into(), "on".into()));
+    e.run("fay", ".", &["recover", "--key", "fay keeps her notes in a tin"]);
+    e.run("fay", ".", &["start", "p", "--preset", "just-me"]);
+    std::fs::create_dir_all(e.path("usb")).unwrap();
+    e.run("fay", "p", &["config", "backup-folder", "../usb"]);
+    e.write("p/notes.txt", "FAY-MARKER-2290\n");
+    e.run("fay", "p", &["save", "Notes"]);
+    let o = e.run("gus", ".", &["bring-back", "1", "--from", "usb", "--into", "q", "--words", "fay keeps her notes in a tim"]);
+    c.check("a typo in the recovery password is caught before anything is saved", o.contains("that recovery password belong") && !e.exists("gus-home/identity") && !e.exists("q/.ehiko"), &o);
+    let o = e.run("gus", ".", &["bring-back", "1", "--from", "usb", "--into", "q", "--words", &list]);
+    c.check("recovery words of someone else are caught too", o.contains("those recovery words belong") && !e.exists("gus-home/identity"), &o);
+    let o = e.run("gus", ".", &["bring-back", "1", "--from", "usb", "--into", "q", "--words", " fay keeps  her notes in a tin "]);
+    c.check("the right recovery password brings the project back", o.contains("brought back p") && e.read("q/notes.txt").contains("FAY-MARKER-2290"), &o);
+    c.check("and gives this computer fay's identity", words_on(&e, "gus") == words_on(&e, "fay"), "");
+
+    c.section("recovery passwords stay out of the journal");
+    let journal = ["bob", "bea", "gus", "fay"].iter().map(|u| e.read(&format!("{u}-home/journal"))).collect::<String>();
+    c.check("the journal hides recovery passwords", !journal.contains("Rex") && !journal.contains("tin") && journal.contains("[hidden]"), &journal);
     c.finish();
 }

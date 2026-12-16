@@ -259,6 +259,71 @@ pub fn remove() -> Result<()> {
     Ok(())
 }
 
+pub const RECOVERY_MIN: usize = 12;
+
+pub fn normalize_recovery(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn recovery_password_ok(text: &str) -> bool {
+    normalize_recovery(text).chars().count() >= RECOVERY_MIN
+}
+
+const RECOVERY_PARAMS: crate::crypto::argon2::Params = crate::crypto::argon2::Params { t_cost: 3, m_kib: 256 * 1024, lanes: 1 };
+
+fn recovery_params() -> crate::crypto::argon2::Params {
+    match std::env::var("EHIKO_ARGON2_KIB").ok().and_then(|v| v.parse().ok()) {
+        Some(m) => crate::crypto::argon2::Params { m_kib: m, ..RECOVERY_PARAMS },
+        None => RECOVERY_PARAMS,
+    }
+}
+
+fn derive_recovery(password: &str, p: &crate::crypto::argon2::Params) -> [u8; 32] {
+    let out = crate::crypto::argon2::argon2id(normalize_recovery(password).as_bytes(), b"ehiko recovery password 1", b"", b"ehiko recovery", p, 32);
+    let mut k = [0u8; 32];
+    k.copy_from_slice(&out);
+    k
+}
+
+pub fn seed_from_recovery_password(password: &str) -> [u8; 32] {
+    let _wait = crate::util::spin("working out your identity from the recovery password");
+    derive_recovery(password, &recovery_params())
+}
+
+pub fn looks_like_words(text: &str) -> bool {
+    let all = crate::words::all();
+    let t: Vec<String> = text.split_whitespace().map(|w| w.trim_end_matches(['.', ',']).to_lowercase()).filter(|w| w.parse::<u32>().is_err()).collect();
+    let known = t.iter().filter(|w| all.contains(&w.as_str())).count();
+    t.len() >= 12 && known * 5 >= t.len() * 4
+}
+
+fn numbered_words(text: &str) -> Option<String> {
+    let t: Vec<&str> = text.split_whitespace().collect();
+    let mut found: Vec<Option<&str>> = vec![None; 24];
+    for p in t.windows(2) {
+        if let Some(n) = p[0].strip_suffix('.').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=24).contains(n)) {
+            if p[1].chars().all(|c| c.is_alphabetic()) && found[n - 1].is_none() {
+                found[n - 1] = Some(p[1]);
+            }
+        }
+    }
+    let all: Option<Vec<&str>> = found.into_iter().collect();
+    all.map(|w| w.join(" "))
+}
+
+pub fn seed_from_recovery(text: &str) -> crate::util::Result<([u8; 32], bool)> {
+    if let Some(w) = numbered_words(text) {
+        return Ok((crate::words::decode(&w)?, true));
+    }
+    if looks_like_words(text) {
+        return Ok((crate::words::decode(text)?, true));
+    }
+    if !recovery_password_ok(text) {
+        crate::bail!("that is neither 24 recovery words nor a recovery password of at least {RECOVERY_MIN} characters");
+    }
+    Ok((seed_from_recovery_password(text), false))
+}
+
 const VAULT: &[u8; 4] = b"EHV1";
 
 pub fn vault_path() -> PathBuf {
@@ -497,4 +562,153 @@ pub fn copy_vault_to(dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::crypto::argon2::Params;
+
+    const FAST: Params = Params { t_cost: 1, m_kib: 64, lanes: 1 };
+
+    fn fast(p: &str) -> [u8; 32] {
+        derive_recovery(p, &FAST)
+    }
+
+    fn words_for(byte: u8) -> String {
+        crate::words::encode(&[byte; 32]).join(" ")
+    }
+
+    #[test]
+    fn the_derivation_stays_the_same_across_versions() {
+        assert_eq!(crate::util::hex(&derive_recovery("my dog Rex ate the 2nd draft", &RECOVERY_PARAMS)), "5a5c2adc19ec7535487ad8e251a3dd92b6a7de434cefb1ade334b5c09edfd9be");
+        assert_eq!((RECOVERY_PARAMS.t_cost, RECOVERY_PARAMS.m_kib, RECOVERY_PARAMS.lanes), (3, 256 * 1024, 1));
+    }
+
+    #[test]
+    fn spaces_and_line_endings_around_and_between_words_do_not_matter() {
+        assert_eq!(normalize_recovery("  my dog\tRex   ate \r\n"), "my dog Rex ate");
+        let k = fast("my dog Rex ate the 2nd draft");
+        for v in [" my dog Rex ate the 2nd draft", "my dog Rex ate the 2nd draft \r\n", "my  dog Rex\tate the 2nd draft", "\nmy dog Rex ate the 2nd\u{a0}draft"] {
+            assert_eq!(fast(v), k, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn letters_case_and_punctuation_do_matter() {
+        let k = fast("my dog Rex ate the 2nd draft");
+        for v in ["My dog Rex ate the 2nd draft", "my dog rex ate the 2nd draft", "my dog Rex ate the 2nd draft.", "my dog Rex ate the 2nd drafts", "mydog Rex ate the 2nd draft"] {
+            assert_ne!(fast(v), k, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn different_passwords_give_different_keys_and_none_is_all_zero() {
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..40 {
+            let k = fast(&format!("recovery sentence number {i}"));
+            assert_ne!(k, [0u8; 32]);
+            assert!(seen.insert(k), "two passwords gave the same key at {i}");
+        }
+    }
+
+    #[test]
+    fn the_length_rule_counts_characters_after_spaces_are_tidied() {
+        assert!(!recovery_password_ok(""));
+        assert!(!recovery_password_ok("            "));
+        assert!(!recovery_password_ok("abcdefghijk"));
+        assert!(recovery_password_ok("abcdefghijkl"));
+        assert!(!recovery_password_ok("  abcdefghijk  "));
+        assert!(!recovery_password_ok("ab    cdefghi"));
+        assert!(recovery_password_ok("ab cdefghijk"));
+        assert!(!recovery_password_ok("пароль-моеж"));
+        assert!(recovery_password_ok("пароль-моежк"));
+        assert!(!recovery_password_ok("🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑"));
+        assert!(recovery_password_ok("🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑"));
+        assert!(recovery_password_ok(&"x".repeat(5000)));
+    }
+
+    #[test]
+    fn very_long_and_unusual_passwords_work() {
+        let long = "a long line ".repeat(800);
+        assert_eq!(fast(&long), fast(long.trim()));
+        assert_ne!(fast(&long), fast(&"a long line ".repeat(799)));
+        assert_ne!(fast("Grüße aus Tallinn 2026"), fast("Gruße aus Tallinn 2026"));
+    }
+
+    #[test]
+    fn recovery_words_are_recognised_however_they_are_pasted() {
+        let w = words_for(7);
+        let list: Vec<&str> = w.split(' ').collect();
+        assert!(looks_like_words(&w));
+        assert!(looks_like_words(&w.to_uppercase()));
+        assert!(looks_like_words(&list.join("\n")));
+        assert!(looks_like_words(&list.join(",  ")));
+        assert!(looks_like_words(&crate::words::grid(&[7u8; 32])));
+        let numbered: String = list.iter().enumerate().map(|(i, x)| format!("{}. {x}\r\n", i + 1)).collect();
+        assert!(looks_like_words(&numbered));
+        for text in [w.clone(), w.to_uppercase(), numbered.clone(), crate::words::grid(&[7u8; 32])] {
+            let (seed, words) = seed_from_recovery(&text).unwrap();
+            assert!(words);
+            assert_eq!(seed, [7u8; 32]);
+        }
+    }
+
+    #[test]
+    fn the_whole_printed_list_with_its_explanation_can_be_pasted() {
+        let seed = [11u8; 32];
+        let list = crate::words::encode(&seed);
+        let grid = crate::words::grid(&seed);
+        let pasted = format!("These 24 words are your identity key. Anyone who has them can act as you.\n\n{grid}\nwhen they're stored safely:  ehiko recovery-code --saved\n");
+        assert!(!looks_like_words(&pasted));
+        assert_eq!(seed_from_recovery(&pasted).unwrap(), (seed, true));
+        let column: String = list.iter().enumerate().rev().map(|(i, w)| format!("{}. {w}\n", i + 1)).collect();
+        assert_eq!(seed_from_recovery(&column).unwrap(), (seed, true));
+        let missing: String = list.iter().enumerate().filter(|(i, _)| *i != 13).map(|(i, w)| format!("{}. {w} ", i + 1)).collect();
+        assert!(seed_from_recovery(&missing).is_err(), "23 numbered words must not turn into a password");
+        let mut wrong = list.clone();
+        wrong[3] = "zzzzzz";
+        let typo: String = wrong.iter().enumerate().map(|(i, w)| format!("{}. {w} ", i + 1)).collect();
+        assert!(seed_from_recovery(&typo).is_err());
+        let (_, words) = seed_from_recovery("Step 1. open the box, step 2. read the note inside it").unwrap();
+        assert!(!words, "a sentence with a few numbers is still a recovery password");
+    }
+
+    #[test]
+    fn sentences_are_not_mistaken_for_recovery_words() {
+        assert!(!looks_like_words("my dog Rex ate the 2nd draft of the plan"));
+        assert!(!looks_like_words("1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24"));
+        let w = words_for(9);
+        let eleven: Vec<&str> = w.split(' ').take(11).collect();
+        assert!(!looks_like_words(&eleven.join(" ")));
+        let (_, words) = seed_from_recovery(&eleven.join(" ")).unwrap();
+        assert!(!words, "eleven list words are long enough to be a recovery password");
+        let (_, words) = seed_from_recovery("my dog Rex ate the 2nd draft of the plan").unwrap();
+        assert!(!words);
+    }
+
+    #[test]
+    fn mistyped_recovery_words_fail_and_never_become_a_password() {
+        let w = words_for(3);
+        let mut list: Vec<String> = w.split(' ').map(String::from).collect();
+        list.swap(0, 1);
+        assert!(seed_from_recovery(&list.join(" ")).is_err());
+        let mut list: Vec<String> = w.split(' ').map(String::from).collect();
+        list[5] = "zzzzzz".into();
+        let e = seed_from_recovery(&list.join(" ")).unwrap_err();
+        assert!(e.0.contains("word 6"), "{}", e.0);
+        let list: Vec<&str> = w.split(' ').take(23).collect();
+        assert!(seed_from_recovery(&list.join(" ")).is_err());
+        let mut list: Vec<&str> = w.split(' ').collect();
+        list.push(list[0]);
+        assert!(seed_from_recovery(&list.join(" ")).is_err());
+    }
+
+    #[test]
+    fn short_answers_are_refused_with_a_clear_reason() {
+        for t in ["", "   ", "short", "abcdefghijk", " a b c d e f "] {
+            let e = seed_from_recovery(t).unwrap_err();
+            assert!(e.0.contains("neither 24 recovery words nor a recovery password"), "{t:?}: {}", e.0);
+        }
+    }
 }

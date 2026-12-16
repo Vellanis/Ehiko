@@ -47,6 +47,17 @@ fn wait_proposal(e: &Env, title: &str) -> Option<Block> {
     None
 }
 
+fn eventually(e: &Env, user: &str, args: &[&str], done: impl Fn(&str) -> bool) -> String {
+    let start = Instant::now();
+    loop {
+        let o = e.run(user, user, args);
+        if done(&o) || start.elapsed() > Duration::from_secs(20) {
+            return o;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
 fn propose(e: &Env, user: &str, file: &str, title: &str) -> String {
     e.write(&format!("{user}/{file}"), &format!("{title}\n"));
     e.run(user, user, &["record", title]);
@@ -99,15 +110,18 @@ fn validators_agree_fall_back_and_recover() {
     c.section("private delegation");
     let o = e.run("carol", "carol", &["delegate", "bob"]);
     c.check("carol hands her vote to bob", o.contains("bob holds one more"), &o);
-    let o = e.run("alice", "alice", &["validators"]);
-    let bob_line = o.lines().find(|l| l.trim_start().starts_with("bob")).unwrap_or("").to_string();
-    c.check("others see only that bob holds two votes", bob_line.contains(" 2 ") && !o.contains("carol") , &o);
-    let o = e.run("carol", "carol", &["delegate"]);
+    let bob_has = |o: &str, n: &str| o.lines().any(|l| l.trim_start().starts_with("bob") && l.contains(&format!(" {n} ")));
+    let o = eventually(&e, "alice", &["validators"], |o| bob_has(o, "2"));
+    c.check("others see only that bob holds two votes", bob_has(&o, "2") && !o.contains("carol"), &o);
+    let o = eventually(&e, "carol", &["delegate"], |o| o.contains("delegated to bob"));
     c.check("carol can check where her own vote is", o.contains("delegated to bob"), &o);
     let o = e.run("carol", "carol", &["delegate", "me"]);
     c.check("and take it back", o.contains("you keep your vote"), &o);
+    let o = eventually(&e, "alice", &["validators"], |o| bob_has(o, "1") && o.contains("carol"));
+    c.check("bob is back to one vote", bob_has(&o, "1") && o.contains("carol"), &o);
+    std::thread::sleep(Duration::from_millis(1500));
     let o = e.run("alice", "alice", &["validators"]);
-    c.check("bob is back to one vote", o.lines().any(|l| l.trim_start().starts_with("bob") && l.contains(" 1 ")) && o.contains("carol"), &o);
+    c.check("and stays there: a late copy of the old delegation doesn't undo it", bob_has(&o, "1") && o.contains("carol"), &o);
 
     c.section("one validator down: still agreeing");
     e.kill(nodes["dave"].0);
@@ -133,8 +147,18 @@ fn validators_agree_fall_back_and_recover() {
     std::thread::sleep(Duration::from_millis(1500));
     let o = propose(&e, "alice", "a1.txt", "Alice one");
     c.check("work continues", o.contains("proposed"), &o);
-    let b = wait_proposal(&e, "Alice one");
-    c.check("blocks are agreed by validators again", matches!(b.as_ref().map(|b| &b.cert), Some(Cert::Commit { .. })), &format!("{:?}", b.map(|b| b.cert)));
+    let mut b = wait_proposal(&e, "Alice one");
+    let mut tries = vec![format!("{:?}", b.as_ref().map(|b| &b.cert))];
+    for k in 2..6 {
+        if matches!(b.as_ref().map(|b| &b.cert), Some(Cert::Commit { .. })) {
+            break;
+        }
+        let title = format!("Alice one, try {k}");
+        propose(&e, "alice", &format!("a1-{k}.txt"), &title);
+        b = wait_proposal(&e, &title);
+        tries.push(format!("{:?}", b.as_ref().map(|b| &b.cert)));
+    }
+    c.check("once the restarted validators catch up, blocks are agreed by validators again", matches!(b.as_ref().map(|b| &b.cert), Some(Cert::Commit { .. })), &tries.join("\n"));
 
     c.section("host off: validators carry on");
     e.kill(host);

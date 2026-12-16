@@ -6,7 +6,7 @@ use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAGIC: &[u8; 4] = b"EHC9";
+const MAGIC: &[u8; 4] = b"EHCA";
 
 pub struct Checkpoint {
     pub height: u64,
@@ -139,6 +139,10 @@ pub fn encode_org(e: &mut Enc, o: &OrgState) {
             e.raw(t).str(a);
         }
     }
+    e.u32(o.delegation_seen.len() as u32);
+    for id in &o.delegation_seen {
+        e.raw(id);
+    }
     e.u32(o.validators.len() as u32);
     for (a, (addr, k)) in &o.validators {
         e.str(a).str(addr).raw(k);
@@ -217,6 +221,9 @@ pub fn decode_org(d: &mut Dec) -> Result<OrgState> {
                 o.prev_delegations.insert(t, a);
             }
         }
+    }
+    for _ in 0..d.u32()? {
+        o.delegation_seen.insert(d.arr32()?);
     }
     for _ in 0..d.u32()? {
         let a = d.str()?;
@@ -510,7 +517,7 @@ mod tests {
         let back = decode_org(&mut Dec::new(&bytes)).unwrap();
         assert_eq!(back.team_model, "qwen2.5-coder:7b");
         assert_eq!(back.backup_after_secs, 600);
-        assert_eq!(MAGIC, b"EHC9");
+        assert_eq!(MAGIC, b"EHCA");
     }
 
     #[test]

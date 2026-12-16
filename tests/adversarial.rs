@@ -6,6 +6,7 @@ use ehiko::chain::{Block, GovOp};
 use ehiko::crypto::ed25519::SigningKey;
 use ehiko::client::{self, Remote};
 use ehiko::identity;
+use ehiko::net::{Req, Resp};
 use ehiko::ops;
 use ehiko::repo::Repo;
 use ehiko::store::Id;
@@ -163,6 +164,46 @@ fn malicious_clients_and_server_are_caught() {
     client::submit_gov(&ra, &rem, &v, GovOp::SetAdminThreshold { n: 2 }).unwrap();
     let (v, _) = client::update(&mut ra).unwrap();
     assert_eq!(v.org.admin_threshold, 2);
+    as_user(&base, "carol");
+    let mut rc = reopen(&dir_c);
+    let ep = client::require_remote(&rc).unwrap().endpoint();
+    let submit = |e: &Vec<u8>| ep.call(&Req::Submit { entry: e.clone() }, true);
+    let vote_is = |rc: &mut Repo, want: &str| {
+        for _ in 0..100 {
+            let (v, _) = client::update(rc).unwrap();
+            if client::where_is_my_vote(rc, &v).as_deref() == Some(want) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    };
+    let (vc, _) = client::update(&mut rc).unwrap();
+    let to_bob = client::delegate_entry(&rc, &vc, "bob").unwrap();
+    assert!(matches!(submit(&to_bob), Ok(Resp::Accepted { .. })), "a fresh delegation is accepted");
+    assert!(vote_is(&mut rc, "bob"), "carol's vote goes to bob");
+    let again = submit(&to_bob);
+    assert!(again.as_ref().err().is_some_and(|e| e.0.contains("already")), "the same delegation can't be sent twice: {again:?}");
+    let (vc, _) = client::update(&mut rc).unwrap();
+    let back = client::delegate_entry(&rc, &vc, "carol").unwrap();
+    assert!(matches!(submit(&back), Ok(Resp::Accepted { .. })));
+    assert!(vote_is(&mut rc, "carol"), "carol takes her vote back");
+    let replay = submit(&to_bob);
+    assert!(replay.as_ref().err().is_some_and(|e| e.0.contains("already included")), "an old delegation can't be replayed to undo a newer one: {replay:?}");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let (vc, _) = client::update(&mut rc).unwrap();
+    assert_eq!(client::where_is_my_vote(&rc, &vc).as_deref(), Some("carol"), "after the replay attempt carol still holds her vote");
+    assert!(!vc.org.delegations.values().any(|t| t == "bob"), "no vote is delegated to bob any more");
+    let fresh = client::delegate_entry(&rc, &vc, "bob").unwrap();
+    assert_ne!(fresh, to_bob, "each delegation is signed anew");
+    assert!(matches!(submit(&fresh), Ok(Resp::Accepted { .. })), "a new delegation to the same member is still accepted");
+    assert!(vote_is(&mut rc, "bob"));
+    let (vc, _) = client::update(&mut rc).unwrap();
+    assert!(matches!(submit(&client::delegate_entry(&rc, &vc, "carol").unwrap()), Ok(Resp::Accepted { .. })));
+    assert!(vote_is(&mut rc, "carol"));
+    as_user(&base, "alice");
+    let mut ra = reopen(&dir_a);
+    let (v, _) = client::update(&mut ra).unwrap();
     let evil = SigningKey::generate();
     let op = GovOp::MoveHost { pubkey: evil.public, address: "evil:1".into() };
     let vote_a = client::gov_entry(&ra, &v, op.clone()).unwrap();

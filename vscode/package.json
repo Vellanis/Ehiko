@@ -2,7 +2,7 @@
   "name": "ehiko",
   "displayName": "Ehiko",
   "description": "Code hosting and anonymous code review for teams, inside VS Code.",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -393,7 +393,7 @@
       },
       {
         "command": "ehiko.setup",
-        "title": "Set up password, recovery words and backups",
+        "title": "Set up recovery password, password and backups",
         "category": "ehiko"
       },
       {

@@ -79,11 +79,11 @@ Members' computers that run Ehiko keep the full history and talk to the computer
 Peers carry and keep the history, but they do not decide it. New blocks still come from the host, or from the validators when that mode is on.
 ### Your identity
 
-Your identity is a random private key. It is not made from your password. On Windows it is protected so that only your Windows account on that computer can open it. On Linux and macOS it is stored in a file only you can read.
+Your identity is a private key. If you chose a recovery password in setup, the key is made from it with Argon2id, using a lot of memory so that each guess is slow. Otherwise the key is random. It is not made from your everyday password. On Windows it is protected so that only your Windows account on that computer can open it. On Linux and macOS it is stored in a file only you can read.
 
 If you set a password, Ehiko also keeps the key in a password file. Your password is stretched with Argon2id into a key that opens a random vault key, and the vault key opens your identity. Changing the password only changes the first step. In `session` mode, this password file is the only copy on disk while Ehiko is locked. A copy goes with your backups, so a new computer can open them with your password.
 
-Your recovery words are the key itself in a form you can write down: 24 words from a list of 2048, with a check that catches a wrong or swapped word. The first four letters of each word are enough.
+Your recovery words are the key itself in a form you can write down: 24 words from a list of 2048, with a check that catches a wrong or swapped word. The first four letters of each word are enough. Both the recovery password and the words give the same key.
 ### Backups
 
 Each backup holds the project's `.ehiko` folder, compressed, and a record of your unsaved files. Backups aren't encrypted. The password file that goes with them protects only your key.

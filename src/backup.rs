@@ -17,6 +17,7 @@ pub struct Info {
     pub name: String,
     pub time: u64,
     pub head: String,
+    pub owner: String,
 }
 
 pub fn root() -> PathBuf {
@@ -86,12 +87,13 @@ fn read_info(dir: &Path) -> Option<Info> {
         name: get("name").unwrap_or_default(),
         time: get("time").and_then(|t| t.parse().ok()).unwrap_or(0),
         head: get("head").unwrap_or_default(),
+        owner: get("owner").unwrap_or_default(),
     })
 }
 
 fn write_info(i: &Info) -> Result<()> {
     let tmp = i.dir.join("info.tmp");
-    fs::write(&tmp, format!("origin={}\nname={}\ntime={}\nhead={}\n", i.origin.display(), i.name, i.time, i.head))?;
+    fs::write(&tmp, format!("origin={}\nname={}\ntime={}\nhead={}\nowner={}\n", i.origin.display(), i.name, i.time, i.head, i.owner))?;
     fs::rename(&tmp, i.dir.join("info"))?;
     Ok(())
 }
@@ -199,7 +201,7 @@ fn take_into(r: &Repo, place: &Path, key: &str, name: &str, head: &str) -> Resul
     wait.done();
     let _ = fs::remove_file(&lock);
     res?;
-    write_info(&Info { key: key.to_string(), dir: dir.clone(), origin: r.root.clone(), name: name.to_string(), time: now(), head: head.to_string() })?;
+    write_info(&Info { key: key.to_string(), dir: dir.clone(), origin: r.root.clone(), name: name.to_string(), time: now(), head: head.to_string(), owner: crate::util::hex(&r.id.public()) })?;
     Ok(true)
 }
 
@@ -330,12 +332,15 @@ pub fn show(a: &Args) -> Result<()> {
     Ok(())
 }
 
-fn restore_identity(a: &Args, from: Option<&Path>) -> Result<crate::identity::Identity> {
+fn restore_identity(a: &Args, from: Option<&Path>, owner: &str) -> Result<crate::identity::Identity> {
     use crate::identity;
     if let Some(w) = a.get("--words") {
-        let seed = crate::words::decode(w)?;
+        let (seed, words) = crate::identity::seed_from_recovery(w)?;
         let account = a.get("--account").unwrap_or("local");
         let id = identity::Identity::from_seed(account, &seed);
+        if !owner.is_empty() && owner != crate::util::hex(&id.public()) {
+            bail!("{} belong to a different identity than the one that made this backup. Check for a typo and try again", if words { "those recovery words" } else { "that recovery password" });
+        }
         if !identity::exists() {
             identity::save(&id)?;
             let _ = fs::write(crate::guide::recovery_saved_path(), "confirmed\n");
@@ -358,7 +363,7 @@ fn restore_identity(a: &Args, from: Option<&Path>) -> Result<crate::identity::Id
         let pw = identity::ask_password("your Ehiko password: ")?;
         return identity::adopt_vault(&v, &pw);
     }
-    bail!("this computer has no Ehiko identity yet. Add your recovery words:  --words \"WORD WORD ...\"")
+    bail!("this computer has no Ehiko identity yet. Add your recovery password or 24 recovery words:  --words \"...\"")
 }
 
 pub fn bring_back(a: &Args) -> Result<()> {
@@ -383,7 +388,7 @@ pub fn bring_back(a: &Args) -> Result<()> {
     if is_project(&target) {
         bail!("{} already has an ehiko project", crate::util::display_path(&target));
     }
-    let id = restore_identity(a, from.as_deref())?;
+    let id = restore_identity(a, from.as_deref(), &info.owner)?;
     fs::create_dir_all(&target)?;
     crate::repo::make_room(&target)?;
     let wait = crate::util::spin("bringing the project back");
@@ -393,7 +398,7 @@ pub fn bring_back(a: &Args) -> Result<()> {
         Ok(r) => r,
         Err(e) => {
             let _ = fs::remove_dir_all(target.join(DOT));
-            bail!("{}. This backup was made with another identity: add the recovery words of that identity with  --words", e.0);
+            bail!("{}. This backup was made with another identity: add the recovery password or recovery words of that identity with  --words", e.0);
         }
     };
     let before = r.begin_op()?;

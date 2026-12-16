@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 pub const FOLLOW: &[(&str, &str)] = &[("X", "https://x.com/akim_kern"), ("LinkedIn", "https://www.linkedin.com/in/akim-kern-9a1850343/")];
 
+pub const GITHUB: &str = "https://github.com/Vellanis/Ehiko";
+
 const NO_ASK: &[&str] = &["setup", "help", "--help", "-h", "version", "--version", "-V", "recover", "bring-back", "backups", "login", "logout", "api", "unlock", "lock"];
 
 fn done_path() -> PathBuf {
@@ -112,21 +114,24 @@ pub fn lock(_a: &Args) -> Result<()> {
 }
 
 pub fn recover_local(a: &Args) -> Result<()> {
-    let words = match a.get("--key") {
+    let text = match a.get("--key") {
         Some(k) => k.to_string(),
         None => {
             if !interactive() && std::env::var("EHIKO_RECOVERY").is_err() {
-                bail!("give your 24 recovery words with  --key \"WORD WORD ...\"");
+                bail!("give your recovery password or 24 recovery words with  --key \"...\"");
             }
-            std::env::var("EHIKO_RECOVERY").or_else(|_| ask("your 24 recovery words: "))?
+            match std::env::var("EHIKO_RECOVERY") {
+                Ok(v) => v,
+                Err(_) => hidden_line("your recovery password or 24 recovery words: ")?,
+            }
         }
     };
-    let seed = crate::words::decode(&words)?;
+    let (seed, _) = identity::seed_from_recovery(&text)?;
     let account = a.pos.first().cloned().unwrap_or_else(|| "local".into());
     if identity::exists() {
         let same = identity::peek().map(|i| i.key.seed() == seed);
         if same == Some(true) {
-            println!("these words match the identity already on this computer");
+            println!("these match the identity already on this computer");
             return Ok(());
         }
         if !a.has("--force") {
@@ -176,34 +181,76 @@ fn choice(prompt: &str, max: usize, default: usize) -> Result<usize> {
 
 fn start_step() -> Result<bool> {
     if identity::exists() {
-        return Ok(false);
+        if crate::guide::recovery_saved_path().exists() {
+            println!("\n   This computer already has your identity, and your recovery is saved. See your recovery");
+            println!("   words with  ehiko recovery-code");
+            return Ok(false);
+        }
+        return Ok(true);
     }
-    println!("\n   Are you new to Ehiko, or do you have recovery words from another computer?");
+    println!("\n   Are you new to Ehiko, or do you have a recovery password or recovery words from another computer?");
     println!("     1  I'm new");
-    println!("     2  I have my 24 recovery words");
+    println!("     2  I have my recovery password or my 24 recovery words");
     if choice("   choice [1]: ", 2, 1)? != 2 {
-        identity_or_new()?;
-        return Ok(false);
+        return recovery_step();
     }
     for _ in 0..3 {
-        let w = ask("   your 24 recovery words: ")?;
-        match crate::words::decode(&w) {
-            Ok(seed) => {
+        let w = hidden_line("   your recovery password or 24 recovery words: ")?;
+        match identity::seed_from_recovery(&w) {
+            Ok((seed, words)) => {
+                if !words && identity::normalize_recovery(&hidden_line("   type it again: ")?) != identity::normalize_recovery(&w) {
+                    println!("   those don't match. Try again");
+                    continue;
+                }
                 identity::save(&Identity::from_seed("local", &seed))?;
                 fs::write(crate::guide::recovery_saved_path(), "confirmed\n")?;
                 println!("   your identity is back. Bring a project back later with  ehiko bring-back 1 --from FOLDER");
-                return Ok(true);
+                return Ok(false);
             }
             Err(e) => println!("   {}", e.0),
         }
     }
-    bail!("the recovery words didn't work. Try again with  ehiko recover")
+    bail!("that didn't work. Try again with  ehiko recover")
+}
+
+fn recovery_step() -> Result<bool> {
+    head("Your recovery password");
+    println!("   Your recovery password brings your identity back on any computer. Ehiko doesn't store it,");
+    println!("   so keep it in a password manager or on paper. Anyone who knows it can act as you, so use a");
+    println!("   long sentence that only you would think of.");
+    for _ in 0..3 {
+        let a = hidden_line(&format!("   recovery password (at least {} characters, or Enter for 24 random words): ", identity::RECOVERY_MIN))?;
+        if a.is_empty() {
+            identity_or_new()?;
+            println!("   Ehiko made random recovery words for you. They come up after the password");
+            return Ok(true);
+        }
+        if !identity::recovery_password_ok(&a) {
+            println!("   use at least {} characters", identity::RECOVERY_MIN);
+            continue;
+        }
+        if identity::looks_like_words(&a) {
+            println!("   that looks like a list of recovery words. Use a sentence of your own instead");
+            continue;
+        }
+        if identity::normalize_recovery(&hidden_line("   type it again: ")?) != identity::normalize_recovery(&a) {
+            println!("   the two don't match");
+            continue;
+        }
+        identity::save(&Identity::from_seed("local", &identity::seed_from_recovery_password(&a)))?;
+        fs::write(crate::guide::recovery_saved_path(), "confirmed\n")?;
+        println!("   your recovery password is set. Ehiko doesn't show it again");
+        return Ok(false);
+    }
+    identity_or_new()?;
+    println!("   Ehiko made random recovery words for you instead. They come up after the password");
+    Ok(true)
 }
 
 fn password_step() -> Result<()> {
     head("Your password");
     println!("   A password protects your identity key on this computer and the copy that goes with");
-    println!("   your backups. If you forget it, your recovery words still work.");
+    println!("   your backups. If you forget it, your recovery password or recovery words still work.");
     let has = identity::has_password();
     println!("     1  ask once when I start working, then stay unlocked for some hours");
     println!("     2  ask only when I bring back a backup");
@@ -303,9 +350,13 @@ fn sharing_step() -> Result<()> {
     head("Working with a team");
     println!("   On a team, ehiko save can also send your work for review right away.");
     on_off("   share your work when you save?", "autoshare")?;
-    println!("   Your changes can go out through a teammate's computer first, so the host");
-    println!("   can't tell which member sent them. The teammate's computer sees your address instead.");
-    on_off("   send changes through a teammate?", "hide-sender")?;
+    println!("   Your reviews and approvals don't show your name. But the host still sees the internet");
+    println!("   address of the computer that sends them, and that can give you away. With this on, Ehiko");
+    println!("   sends each change to a random teammate's computer first, and that computer sends it to");
+    println!("   the host. The host then sees the teammate's address instead of yours. The teammate who");
+    println!("   passes it on can see that it came from your computer. If no teammate is online, the");
+    println!("   change goes straight to the host.");
+    on_off("   send your changes through a teammate's computer?", "hide-sender")?;
     Ok(())
 }
 
@@ -355,28 +406,12 @@ fn more_step() {
 
 fn finish_step() -> Result<()> {
     println!("\nFinished. Ehiko is set up.");
-    println!("\nAkim Kern makes Ehiko and posts news about new versions on X and LinkedIn.");
-    println!("Do you want to follow him for updates?");
-    for (i, (name, url)) in FOLLOW.iter().enumerate() {
-        println!("     {}  {name:<9} {url}", i + 1);
+    println!("\nAkim Kern built Ehiko. Subscribe for updates on X and LinkedIn:");
+    for (name, url) in FOLLOW {
+        println!("   {name:<9} {url}");
     }
-    println!("     {}  both", FOLLOW.len() + 1);
-    let a = ask("   choice (Enter to skip): ")?;
-    let picked: Vec<&(&str, &str)> = match a.parse::<usize>() {
-        Ok(n) if (1..=FOLLOW.len()).contains(&n) => vec![&FOLLOW[n - 1]],
-        Ok(n) if n == FOLLOW.len() + 1 => FOLLOW.iter().collect(),
-        _ => Vec::new(),
-    };
-    let picked_any = !picked.is_empty();
-    if !picked_any {
-        println!("   no problem. The links are also on https://ehiko.org");
-    }
-    for (name, url) in picked {
-        println!("   follow on {name}: {url}");
-    }
-    if picked_any {
-        println!("   thanks");
-    }
+    println!("\nIf Ehiko is useful to you, please star it on GitHub:");
+    println!("   {GITHUB}");
     Ok(())
 }
 
@@ -389,9 +424,9 @@ pub fn run(a: &Args) -> Result<()> {
         bail!("setup asks questions, so run it in a terminal:  ehiko setup");
     }
     println!("Welcome to Ehiko. Choose a few basics now. Press Enter to keep the choice in brackets.");
-    let restored = start_step()?;
+    let show_words = start_step()?;
     password_step()?;
-    if !restored {
+    if show_words {
         words_step()?;
     }
     backups_step()?;

@@ -225,7 +225,7 @@ Ehiko keeps its own files out of Git, so a project can use both.
 
 ## Password, recovery and backups
 
-Ehiko keeps your identity key on this computer. Your password protects it, and your 24 recovery words get it back on any computer. Your backups are compressed copies of your projects. Bringing one back as yourself needs your password or your words.
+Ehiko keeps your identity key on this computer. Your password protects it, and your recovery password or 24 recovery words get it back on any computer. Your backups are compressed copies of your projects. Bringing one back as yourself needs your password or your words.
 
 ```sh
 ehiko setup                         # choose a password, check your words, pick backups, sharing and network
@@ -236,16 +236,16 @@ ehiko bring-back 1 --from E:\       # on a new computer, from your backup folder
 
 | Command | What it does |
 |---|---|
-| `ehiko setup` | Walks you through the basics: a new identity or your recovery words, when Ehiko asks for your password, checking your words, where backups go, sharing, network and the assistant. At the end it offers to follow the founder for updates. Until it's done, Ehiko offers it before each command you type in a terminal. `--status` says whether it has been done. |
+| `ehiko setup` | Walks you through the basics: a new identity with a recovery password you choose (or 24 random recovery words), or your existing one, when Ehiko asks for your password, where backups go, sharing, network and the assistant. At the end it shows where to follow news about new versions and the GitHub page to star. Until it's done, Ehiko offers it before each command you type in a terminal. `--status` says whether it has been done. |
 | `ehiko protect` | Sets your password, or changes it after asking for the current one. |
 | `ehiko unlock` | Asks for your password and keeps Ehiko unlocked for the hours you chose. |
 | `ehiko lock` | Locks Ehiko now, so it asks for your password next time. |
 | `ehiko recovery-code` | Shows your 24 recovery words. `--file FILE` writes a printable copy, and `--saved` stops the reminder. |
-| `ehiko recover [--key "WORDS"]` | Gets your identity back on this computer from your 24 recovery words. Add `--force` to replace a different identity that is already here. |
+| `ehiko recover [--key "TEXT"]` | Gets your identity back on this computer from your recovery password or your 24 recovery words. Without `--key` it asks, without showing what you type. Add `--force` to replace a different identity that is already here. |
 | `ehiko backups [--from FOLDER]` | Lists your project backups, newest first. With `--from`, it lists the backups in a folder, such as a USB stick. |
 | `ehiko bring-back N [--into FOLDER]` | Brings back project number N, with its history and the unsaved edits it had. It asks for your password. Use `--here` inside the folder it was in. |
 | `ehiko bring-back N --from FOLDER` | Brings a project back from a backup folder. On a new computer, your password opens it, and this computer then has your identity too. |
-| `ehiko bring-back N --from FOLDER --words "WORDS"` | Does the same with your recovery words, when you don't have the password. |
+| `ehiko bring-back N --from FOLDER --words "TEXT"` | Does the same with your recovery password or recovery words, when you don't have the password. If they belong to a different identity than the one that made the backup, for example because of a typo, it stops before changing anything. |
 
 These settings belong to this computer. Change them with `ehiko config NAME VALUE`.
 

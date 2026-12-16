@@ -146,10 +146,10 @@ Git
   cherry-pick, revert, clone, pull, push, fetch
 
 Security and upkeep
-  setup                      choose how Ehiko works for you: password, recovery words, backups
+  setup                      choose how Ehiko works for you: recovery password, password, backups
   protect                    set or change your password
   unlock / lock              type your password to start working / lock Ehiko now
-  recover [--key WORDS]      get your identity back on this computer with your 24 recovery words
+  recover [--key TEXT]       get your identity back with your recovery password or 24 recovery words
   journal [--verify|--export FILE]   signed, tamper-evident record of actions on this computer
   recovery-code [--file F|--saved]   your 24 recovery words, a printable copy, or confirm they're stored
   upgrade [--check]          install the newest ehiko (signature-checked)

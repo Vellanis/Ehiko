@@ -50,7 +50,8 @@ If one person holds a third or more of all votes in validator mode and then disa
 - The team only moves forward while validators holding more than two thirds of the votes are online. In a team of three that means two computers.
 - Validators see the network addresses of members who send to them, unless a teammate's computer passes the change on. `hide-sender` does this and is on by default.
 - Short invite codes need a relay. On their own network, newcomers use the full `ehiko join` line from `ehiko invite`.
-- Logging in with a host password needs a host, so members use their recovery words on a new computer.
+- Logging in with a host password needs a host, so members use their recovery password or recovery words on a new computer.
+- A recovery password can be guessed offline by anyone who knows your public key, such as your teammates and the host. Argon2id makes each guess slow, but a short or common password is still at risk. Use a long sentence of your own, or skip it to get 24 random words.
 
 ## Networking
 
@@ -79,7 +80,7 @@ Anonymous proofs grow by 64 bytes for each member, which is fine for teams of up
 - Ehiko keeps a compressed backup of each project, so deleting a project folder does not remove its history from the computer. To remove it completely, also delete its folder under `backups`, or set `EHIKO_BACKUP=off` before you start.
 - A backup on the same computer does not help if the disk fails. Choose a second place with `ehiko config backup-folder`.
 - Unsaved edits are in the backup as they were the last time Ehiko ran in the project, at most 10 minutes apart. Edits made since then are not.
-- Backups hold your code in plain form. Bringing one back as yourself needs your password or recovery words, but anyone with the backup folder can read the code in it.
+- Backups hold your code in plain form. Bringing one back as yourself needs your password, recovery password or recovery words, but anyone with the backup folder can read the code in it.
 
 ## Your password
 

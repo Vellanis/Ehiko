@@ -668,7 +668,7 @@ async function offerSetup(context) {
   if (context.globalState.get("ehiko.setupOffered")) return;
   const r = await runRaw(require("os").homedir(), ["setup", "--status"]);
   if (!r.ok || r.stdout.trim() !== "not done") return;
-  const a = await vscode.window.showInformationMessage("Set up Ehiko: choose a password, write down your recovery words and pick where backups go.", "Set up", "Later", "Don't ask again");
+  const a = await vscode.window.showInformationMessage("Set up Ehiko: choose a recovery password and a password, and pick where backups go.", "Set up", "Later", "Don't ask again");
   if (a === "Set up") vscode.commands.executeCommand("ehiko.setup");
   if (a === "Set up" || a === "Don't ask again") context.globalState.update("ehiko.setupOffered", true);
 }

@@ -8,7 +8,7 @@ This describes what ehiko protects, from whom, and where the limits are. It is r
 |---|---|
 | Code and history | The team's work. Must stay unreadable to anyone outside the team, including whoever runs the host or relay. |
 | Who wrote, approved or commented on what | Reviews are anonymous by design; linking an action to a person would undermine that. |
-| Identity keys (and recovery words) | Whoever holds one can act as that member. |
+| Identity keys (and recovery passwords and words) | Whoever holds one can act as that member. |
 | Backups and the password file | Whoever opens them sees the project's files and history. |
 | The team's rules and membership | Who can change main and who decides team changes. |
 | The ehiko program itself | A tampered binary or update could defeat the protections above. |
@@ -26,7 +26,8 @@ This describes what ehiko protects, from whom, and where the limits are. It is r
 | Someone who guesses an invite code | Could try to find a team | Codes have ~37 bits of randomness, expire (default 7 days), and are stretched with Argon2id (64 MiB, 3 passes) before use, making guessing slow; the relay rate-limits lookups. Even with a valid code, a person only gets to *ask* to join — an admin must admit them. |
 | Malicious member | Can read the code (they're on the team), spam, or post abuse | Rate limits per member per window; anonymous entries can be unmasked only by a threshold of auditors, and unmask requests are visible to all members. Membership changes need the team's votes. |
 | Stolen or lost laptop | Gets the project folder, identity file and backups | In `session` mode the identity key is encrypted with your password (Argon2id) while Ehiko is locked. In `restore` mode it is protected by the OS (DPAPI on Windows). Project files and backups on disk are as safe as the disk, so use full-disk encryption. The recovery words restore access elsewhere, and an admin can remove the lost key. |
-| Someone finds your backup folder | Gets the code in your backups and the password file | They can read the code. To act as you, they need your password or recovery words, and Argon2id makes each guess slow. |
+| Someone finds your backup folder | Gets the code in your backups and the password file | They can read the code. To act as you, they need your password, recovery password or recovery words, and Argon2id makes each guess slow. |
+| Someone who knows your public key | Can try to guess a recovery password offline | Argon2id with 256 MiB of memory makes each guess slow, and setup asks for at least 12 characters. Random recovery words can't be guessed. |
 | Local malware or other local users | Could read files or keystrokes | Out of scope. Ehiko does not run a local web page, so there is no browser page for them to talk to. |
 | Supply-chain attacker | Could tamper with dependencies, builds or updates | ehiko has zero third-party dependencies (enforced in CI and at release). Releases are signed with an offline Ed25519 key; `ehiko upgrade` refuses anything whose manifest signature, size or BLAKE3 hash doesn't match. Install scripts verify SHA-256 checksums. Platform code signing is applied on top. |
 

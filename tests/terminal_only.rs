@@ -25,6 +25,8 @@ fn ehiko_has_no_web_page() {
     c.check("nothing in the program serves a web page", serving.is_empty(), &format!("{serving:?}"));
     let opens: Vec<String> = all.iter().filter(|p| std::fs::read_to_string(p).map(|s| s.contains("xdg-open") || s.contains("\"start\", \"\"")).unwrap_or(false)).map(|p| p.display().to_string()).collect();
     c.check("nothing in the program opens a browser", opens.is_empty(), &format!("{opens:?}"));
+    let links: Vec<String> = all.iter().filter(|p| std::fs::read_to_string(p).map(|s| s.contains("ehiko.org")).unwrap_or(false)).map(|p| p.display().to_string()).collect();
+    c.check("the program points to no website of its own", links.is_empty(), &format!("{links:?}"));
     let e = Env::new("terminal-only");
     let o = e.run("al", ".", &["ui"]);
     c.check("ehiko ui explains there is no browser page and points to VS Code", o.contains("has no browser page") && o.contains("VS Code"), &o);
