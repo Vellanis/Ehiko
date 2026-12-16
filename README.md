@@ -93,5 +93,7 @@ The [limitations](docs/LIMITATIONS.md) and [threat model](docs/THREAT_MODEL.md) 
 
 Ehiko is free software under the [GNU Affero General Public License, version 3](LICENSE).
 
+If you appreciate the work or enjoyed using Ehiko feel free to star it!
+
 > [!WARNING]
 > **Ehiko is experimental and has not been audited.**
