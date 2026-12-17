@@ -144,8 +144,9 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
         "recover" => {
             let account = a.arg(0, "account name")?;
             let server = a.get("--server").ok_or_else(|| err!("--server ADDR required"))?;
-            let key = a.get("--key").ok_or_else(|| err!("--key RECOVERY-CODE required"))?;
-            client::recover(server, account, key, &password("new password: ")?)?;
+            let key = a.get("--key").ok_or_else(|| err!("--key \"RECOVERY WORDS OR PASSWORD\" required"))?;
+            let (seed, _) = crate::identity::recovery_from(key)?;
+            client::recover(server, account, &seed, &password("new password: ")?)?;
             println!("password reset for {account}");
         }
         "connect" => {

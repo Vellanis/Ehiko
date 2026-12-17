@@ -265,6 +265,18 @@ fn team_end_to_end() {
     c.check("new password works", o.contains("logged in"), &o);
     let o = e.run("carol", "carol-proj", &["changes"]);
     c.check("project opens again after login", o.contains("on main"), &o);
+    let sentence = "erin keeps her own long recovery sentence";
+    let o = e.run("erin", ".", &["recover", "--key", sentence]);
+    c.check("a recovery password makes an identity", o.contains("your identity is back"), &o);
+    let o = e.run("erin", ".", &["register", "erin", "--server", &s]);
+    c.check("that identity registers on the host", o.contains("erin"), &o);
+    e.run("erin", ".", &["logout"]);
+    let o = e.run_pw("erin", ".", &["recover", "erin", "--server", &s, "--key", sentence], Some("erin-new-pass-1"));
+    c.check("a recovery password resets the host password", o.contains("password reset"), &o);
+    let o = e.run_pw("erin", ".", &["login", "erin", "--server", &s], Some("erin-new-pass-1"));
+    c.check("the new password works after a recovery password reset", o.contains("logged in"), &o);
+    let o = e.run_pw("erin", ".", &["recover", "erin", "--server", &s, "--key", "a different sentence entirely"], Some("erin-new-pass-2"));
+    c.check("someone else's recovery password is refused", !o.contains("password reset"), &o);
 
     c.section("checkpoints");
     let before = e.run("bob", "bob-proj", &["review"]);

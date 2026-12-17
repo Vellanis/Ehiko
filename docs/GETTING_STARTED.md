@@ -70,7 +70,7 @@ You can also give a folder name, and Ehiko creates it for you.
 ehiko start myproject --preset just-me
 ```
 
-The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder, protected for your user account and by your password, if you set one. Your 26 recovery words are the way to move your identity to another computer or to get it back after a lost laptop, so keep them somewhere safe.
+The first time you use Ehiko, it creates an identity for you. Your identity is a private key that is stored in your home folder, protected for your user account and by your password, if you set one. Your recovery password or 26 recovery words move your identity to another computer or get it back after a lost laptop, so keep them somewhere safe.
 
 If the folder already contains a Git repository, Ehiko brings in its history automatically.
 
@@ -135,7 +135,7 @@ A member lets you in with:
 ehiko admit YOUR-NAME
 ```
 
-Members can also use the "Let them in" button in the VS Code extension.
+In the VS Code extension, members who decide team changes can click **Let NAME in** instead.
 
 ## Ask for help
 

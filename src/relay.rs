@@ -120,7 +120,7 @@ pub fn run(listen: &str, upstream: Option<&str>) -> Result<()> {
     let l = TcpListener::bind(listen).map_err(|e| err!("can't listen on {listen}: {e}"))?;
     match upstream {
         Some(s) => println!("relay listening on {listen}, forwarding to {s} (no logs kept)"),
-        None => println!("relay listening on {listen} — hosts can connect through it and invite codes can be looked up (no logs kept, nothing it carries can be read by it)"),
+        None => println!("relay listening on {listen} — hosts can connect through it and invite codes can be looked up (no logs kept; connections aren't encrypted, so a relay can read what it carries)"),
     }
     let hub = new_hub(upstream);
     for conn in l.incoming() {

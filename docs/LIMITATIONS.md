@@ -25,7 +25,7 @@ Signatures and anonymity proofs use elliptic curves. A large quantum computer co
 - The host and your network provider see when you send something and how big it is.
 - Changes go out through a teammate's computer when one is online, so the host doesn't learn your network address. That teammate sees it instead. With no teammate online, changes go straight to the host.
 - Reading the team's history is signed with your key, so the host knows which member reads and when.
-- Joining, inviting, team votes and validator addresses are signed with names.
+- Joining, inviting, reveal requests, reveal votes and validator addresses are signed with names. Votes on team changes are anonymous.
 - The extension checks the host on a fixed timer. Commands you run in the terminal contact the host when you run them.
 - Peers in the peer network see each other's IP addresses.
 - When the team uses validators, they see the network address your changes come from, unless you use a relay.
@@ -90,8 +90,8 @@ Anonymous proofs grow by 64 bytes for each member, which is fine for teams of up
 
 ## Your password
 
-- While Ehiko is unlocked in `session` mode, the key sits in a session file protected like the identity file was before: by your user account, and by Windows on Windows. On Linux it is kept in the session folder that empties when you log out, if your system has one.
-- In `restore` mode, the key on this computer is protected by your user account, as before. The password protects the copy of your key that goes with your backups.
+- While Ehiko is unlocked in `session` mode, the key sits in a session file protected like the identity file: by your user account, and by Windows on Windows. On Linux it is kept in the session folder that empties when you log out, if your system has one.
+- In `restore` mode, the key on this computer is protected by your user account. The password protects the copy of your key that goes with your backups.
 - The password is stretched with Argon2id, which makes guessing slow. A short or common password can still be guessed.
 
 ## Git
@@ -100,9 +100,10 @@ Ehiko can bring in a Git history and write a Git copy back out, but it does not 
 
 ## Platforms
 
-- Ehiko has been tested on Windows and Linux. It should build on macOS, but nobody has tested it there yet.
+- The automated tests run on Windows, Linux and macOS. Most hands-on use so far has been on Windows and Linux.
 - Each release on GitHub has ready programs for Windows, Linux and macOS, so Rust is only needed to build from source.
 - Ehiko does not store symbolic links yet.
+- The release manifest is signed by hand after GitHub builds a release. Until it's added, `ehiko upgrade` and the extension's download button can't install that release.
 
 ## Not built yet
 
@@ -112,4 +113,3 @@ Ehiko can bring in a Git history and write a Git copy back out, but it does not 
 - A complaint round in the auditor key generation.
 - Checks that a proposal must pass before it can reach main.
 - Proposals from one team to another, like pull requests between forks.
-- Signed release manifests for each release. `ehiko upgrade` and the extension's download button only work with a release signed with the Ehiko release key.

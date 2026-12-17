@@ -1,6 +1,6 @@
 # Security policy
 
-ehiko exists to keep code private and reviews anonymous, so security reports get priority.
+Ehiko exists to keep reviews anonymous and let teams host their own code, so security reports get priority.
 
 ## Reporting a vulnerability
 
@@ -18,7 +18,7 @@ Include what you found, how to reproduce it, and the version (`ehiko version`). 
 | We tell you whether we can reproduce it and how serious we think it is | 7 days |
 | Fix released for critical and high issues | 30 days |
 | Fix released for medium and low issues | 90 days |
-| Public advisory | when the fix ships, or 90 days after the report — whichever comes first, unless we agree otherwise |
+| Public advisory | when the fix ships, or 90 days after the report if that comes first, unless we agree otherwise |
 
 Severity follows CVSS v3.1. Releases that fix security issues are signed like other releases, and `ehiko upgrade` only installs signed releases.
 
@@ -30,7 +30,7 @@ Until 1.0, only the latest release gets security fixes. After 1.0, the latest mi
 
 In scope: the `ehiko` program, its network protocol, the relay, the VS Code extension in `vscode/`, the install scripts in `install/`, and the release process.
 
-Out of scope: denial of service by flooding a host you're allowed to reach, attacks that need someone's unlocked computer or recovery code, and social engineering of the maintainers.
+Out of scope: denial of service by flooding a host you're allowed to reach, attacks that need someone's unlocked computer, recovery password or recovery words, and social engineering of the maintainers.
 
 ## Safe harbour
 

@@ -54,7 +54,7 @@ If the host goes offline, the team can let validators carry on, let a backup hos
 
 ## Get started
 
-Download the Ehiko program from the [releases page](https://github.com/Vellanis/Ehiko/releases/latest), or build it from source as the [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and share the code it copies.
+If the Ehiko program isn't installed, the extension offers to download it. You can also get it from the [releases page](https://github.com/Vellanis/Ehiko/releases/latest), or build it from source as the [getting started guide](https://github.com/Vellanis/Ehiko/blob/main/docs/GETTING_STARTED.md) shows. Then open a folder in VS Code, click the **E** icon and choose **Start a project here**. To work with others, click **Invite a teammate** and share the code it copies.
 
 If a project folder is deleted by accident, open an empty folder in the same place and click **Start a project here**. Ehiko offers to bring the project back from its backup, with the unsaved edits it had. Ehiko also hides its own files from Git.
 

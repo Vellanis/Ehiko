@@ -193,7 +193,7 @@ This computer's settings are:
 - `mesh`: keep a copy of the team's history and pass it on to teammates.
 - `upnp`: ask your router to open a port so teammates elsewhere can reach you.
 - `relay`: the relay that invite codes and hosts behind routers use.
-- `hide-sender`: pass your changes to a teammate's computer first, so the host and validators can't tell they came from you. It is on unless you turn it off.
+- `hide-sender`: pass your changes to a teammate's computer first, so the host and validators see that teammate's address instead of yours. It is on unless you turn it off.
 
 ## Moving or sharing the host
 
@@ -315,8 +315,8 @@ Agents are team members that an AI model runs on your computer. Their comments, 
 | Command | What it does |
 |---|---|
 | `ehiko agent add NAME [--model MODEL]` | Adds an agent to the team. It asks to join like a person, and you or the team let it in, in the `agents` group. |
-| `ehiko agent allow NAME JOB...` | Gives it jobs: `review` posts its model's review as an anonymous comment, `approve` approves when every model it uses would, `check` runs the team's checks, `fix` works on issues labelled `agent` or assigned to it and proposes a fix, and `run "COMMAND"` lets it run a command to test its fixes. |
-| `ehiko agent deny NAME JOB...` | Takes jobs back. |
+| `ehiko agent allow NAME JOBS` | Gives it jobs: `review` posts its model's review as an anonymous comment, `approve` approves when every model it uses would, `check` runs the team's checks, `fix` works on issues labelled `agent` or assigned to it and proposes a fix, and `run "COMMAND"` lets it run a command to test its fixes. |
+| `ehiko agent deny NAME JOBS` | Takes jobs back. |
 | `ehiko agent list` | Lists this team's agents on this computer, with their model and jobs. |
 | `ehiko agent run [NAME] [--once] [--every 60s]` | Lets the agents work on new proposals and issues, once or on a schedule. |
 | `ehiko agent remove NAME` | Removes an agent from this computer. `ehiko admin remove NAME` takes it out of the team. |
@@ -327,8 +327,8 @@ Agents are team members that an AI model runs on your computer. Their comments, 
 
 | Command | What it does |
 |---|---|
-| `ehiko audit request ID --reason "TEXT"` | Asks the team to reveal who wrote one entry. The request is visible to all members. |
-| `ehiko audit approve ID` | Votes to reveal. With the majority rule, the author is revealed once more than half of all members agree. With named auditors, once enough of them agree. |
+| `ehiko audit request ID --reason "TEXT"` | Asks the team to reveal who wrote one entry. The entry ids are in `ehiko review --ids`. All members see the request, your name and the reason. It prints the request's id. |
+| `ehiko audit approve ID` | Votes to reveal, using the request's id. The vote carries your name. With the majority rule, the author is revealed once more than half of all members agree. With named auditors, once enough of them agree. |
 | `ehiko heads` / `ehiko witness LINE` | Checks that the host shows members the same history. One member shares a line from `heads`, another checks it with `witness`. |
 
 ### Your identity on this computer
@@ -336,7 +336,7 @@ Agents are team members that an AI model runs on your computer. Their comments, 
 | Command | What it does |
 |---|---|
 | `ehiko login NAME` / `ehiko logout` | Unlocks your identity on this computer, or removes it. |
-| `ehiko recover NAME --server ADDRESS --key "WORDS"` | Sets a new password on a host with your recovery words. |
+| `ehiko recover NAME --server ADDRESS --key "TEXT"` | Sets a new password on a host with your recovery password or recovery words. |
 
 ### For experts and scripts
 
@@ -345,7 +345,7 @@ Agents are team members that an AI model runs on your computer. Their comments, 
 | `ehiko watch [--every SECONDS]` | Keeps the project in sync until you stop it. |
 | `ehiko bench` | Measures how fast Ehiko runs on your computer. |
 | `ehiko api CALL` | Prints project information as JSON for editors and scripts. The calls are `state`, `team`, `proposal N`, `activity`, `diff`, `filediff`, `history`, `changes` and `file-history`. Add `--offline` to `state` to skip the network. |
-| `ehiko serve` | Runs a plain host for a team that registers with accounts. `ehiko host` is the simpler choice. Add `--seal-empty` to seal blocks even when nothing happens. |
+| `ehiko serve` | Runs a plain host for a team that registers with accounts. `ehiko host` is the simpler choice. Add `--seal-empty` to make blocks even when nothing happens. |
 | `ehiko host --data FOLDER --follow ADDRESS` | Runs a host that keeps a copy of another host's history, ready to take over. |
 | `ehiko register`, `connect`, `copy`, `send`, `update` | Lower-level forms of joining, syncing and sharing. `ehiko update --rebuild` checks the team's whole history again from the start. |
 | `ehiko admin add`, `remove`, `groups`, `auditors`, `threshold`, `pending`, `approve` | Lower-level forms of the team rule commands, for teams that register with accounts. |

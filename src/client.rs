@@ -197,17 +197,16 @@ pub fn login(server: &str, account: &str, password: &[u8]) -> Result<Identity> {
     Ok(id)
 }
 
-pub fn recover(server: &str, account: &str, seed_hex: &str, password: &[u8]) -> Result<Identity> {
+pub fn recover(server: &str, account: &str, seed: &[u8; 32], password: &[u8]) -> Result<Identity> {
     let (pk, _) = server_key(server)?;
     let ep = Endpoint { server: server.into(), relay: None, server_pub: pk };
-    let seed = crate::words::decode(seed_hex)?;
-    let id = Identity::from_seed(account, &seed);
+    let id = Identity::from_seed(account, seed);
     let (b, blinded) = oprf::blind(account, password);
     let sig = id.sign(&[b"ehiko recover".as_slice(), account.as_bytes(), &blinded].concat());
     let Resp::Evaluated { evaluated } = ep.call(&Req::RecoverStart { account: account.into(), blinded, sig }, false)? else { bail!("unexpected reply") };
     let rwd = oprf::finalize(&b, account, password, &evaluated)?;
     let p = oprf::params();
-    let envelope = oprf::seal_envelope(account, &rwd, &p, &seed);
+    let envelope = oprf::seal_envelope(account, &rwd, &p, seed);
     let sig = id.sign(&[b"ehiko recover finish".as_slice(), account.as_bytes(), &envelope].concat());
     ep.call(&Req::RecoverFinish { account: account.into(), envelope, m_kib: p.m_kib, t_cost: p.t_cost, sig }, false)?;
     identity::save(&id)?;
@@ -226,7 +225,7 @@ fn wait_for(ep: &Endpoint, pred: impl Fn(&OrgState) -> bool) -> Result<OrgState>
             return Ok(org);
         }
         if start.elapsed() > Duration::from_secs(60) {
-            bail!("timed out waiting for the server to seal a block");
+            bail!("timed out waiting for the host to add a block");
         }
         std::thread::sleep(Duration::from_millis(150));
     }
@@ -1636,7 +1635,7 @@ pub fn peek_team(addr: &str, key: [u8; 32]) -> Result<OrgState> {
 
 pub fn set_password(r: &Repo, password: &[u8]) -> Result<()> {
     let rem = require_remote(r)?;
-    recover(&rem.server, &r.id.account, &hex(&r.id.key.seed()), password)?;
+    recover(&rem.server, &r.id.account, &r.id.key.seed(), password)?;
     Ok(())
 }
 

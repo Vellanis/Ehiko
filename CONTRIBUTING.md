@@ -28,7 +28,7 @@ The program is written to `target/debug/ehiko`. Run `cargo install --path .` to 
 
 ## Running the tests
 
-One command runs all the tests. You do not need Bash or Python. The tests pass on Windows and Linux; macOS has not been tested yet.
+One command runs all the tests. You do not need Bash or Python. Continuous integration runs them on Windows, Linux and macOS.
 
 ```sh
 cargo test
@@ -54,7 +54,7 @@ The unit tests check the cryptography against official test vectors and cover st
 - `tests/terminal_only.rs` checks that Ehiko has no browser page and opens no browser.
 - `tests/e2e.rs` runs a host, a relay and four members through the team features, including a shared AI model, an assistant that proposes its work and reviews by several models.
 - `tests/mesh.rs` checks that teammates on different networks find each other through the peer network.
-- `tests/vault.rs` checks the recovery words, the password and unlocking, backups on this computer and in a chosen folder, bringing a project back on a new computer, and the guided setup.
+- `tests/vault.rs` checks the recovery words, the recovery password, the password and unlocking, backups on this computer and in a chosen folder, bringing a project back on a new computer, and the guided setup.
 - `tests/hostless.rs` runs a team that votes to drop its host, keeps working with only members' computers and lets a newcomer join through a validator.
 - `tests/restore.rs` checks going back to old versions, leaving files out and finding the right project folder.
 - `tests/startover.rs` checks starting a project in a folder that already has an `.ehiko` folder.
@@ -63,6 +63,7 @@ The unit tests check the cryptography against official test vectors and cover st
 - `tests/workflows.rs` follows how people use Ehiko: a first day on your own, moving from Git, Git branches that only exist on a remote, a week in a team of six, an older project after an upgrade, a crash in the middle of a save, two saves at once and a project with 3000 files.
 - `tests/ai.rs` checks the assistant with a stand-in model: permissions, every tool it can use and its mistakes, paths outside the project, step and time limits, swarms, reviews by several models, OpenAI-compatible servers with keys and which model is used.
 - `tests/backup.rs` checks that Ehiko stays hidden from Git and that a deleted project comes back from its backup.
+- `tests/agents.rs` adds an agent to a team and checks that it reviews, runs checks, approves, fixes an issue and can't approve its own fix.
 
 Add `-- --nocapture` to see each check's result as it runs.
 

@@ -98,7 +98,7 @@ Approvals, comments and likes don't carry your name. Members can check that they
 
 A proposal joins the main version when it has as many approvals as the team's rules require.
 
-If someone abuses anonymity, any member can ask who wrote one entry with `ehiko audit request ID --reason "..."`, using an id from `ehiko review --ids`. Every member sees the request. Each member who agrees runs `ehiko audit approve REQUEST`, and once more than half of all members agree, the author is revealed to everyone. A team can instead name a few auditors with `ehiko settings auditors NAME,NAME --needs 2`, and go back with `ehiko settings auditors majority`.
+If someone abuses anonymity, any member can ask who wrote one entry with `ehiko audit request ID --reason "REASON"`, using an id from `ehiko review --ids`. Every member sees the request. Each member who agrees runs `ehiko audit approve REQUEST`, and once more than half of all members agree, the author is revealed to everyone. A team can instead name a few auditors with `ehiko settings auditors NAME,NAME --needs 2`, and go back with `ehiko settings auditors majority`.
 
 ### Comments on lines
 
@@ -167,13 +167,13 @@ A team can stop needing a host altogether. Members' computers then keep the hist
 2. The team lets validators agree on changes with `ehiko settings ordering validators`.
 3. The team votes to run without a host with `ehiko settings host none`.
 
-From then on, `ehiko invite` gives a line that points to a member's validator, and newcomers join with it as usual. Their request goes to the validators, and a member lets them in with `ehiko admit NAME`. On a new computer, members get their identity back with their recovery words instead of a host password.
+From then on, `ehiko invite` gives a line that points to a member's validator, and newcomers join with it as usual. Their request goes to the validators, and a member lets them in with `ehiko admit NAME`. On a new computer, members get their identity back with their recovery password or recovery words instead of a host password.
 
 The team keeps working while validators holding more than two thirds of the votes are online. With fewer, changes wait until enough of them are back. To name a host again later, vote with `ehiko settings host INVITE`.
 
 ### Who sees your address
 
-Ehiko passes your changes to a teammate's computer first, so the host and validators can't tell they came from you. If no teammate's computer can be reached, Ehiko sends them straight on. `ehiko config hide-sender off` turns this off.
+Ehiko passes your changes to a teammate's computer first, so the host and validators see that teammate's address instead of yours. The teammate sees yours. If no teammate's computer can be reached, Ehiko sends them straight on. `ehiko config hide-sender off` turns this off.
 
 ## Teammates on other networks
 
@@ -183,7 +183,7 @@ A computer behind a home router asks the router to open a port. If that does not
 
 Run `ehiko peers` to see which teammates' computers this one knows about and how others can reach it.
 
-At least one member's computer must be reachable from the internet for teammates on other networks to connect. If none is, a team can run a relay with `ehiko relay --listen 0.0.0.0:7071` on any reachable machine and point the host at it with `ehiko config relay ADDRESS`. A relay only passes traffic on.
+At least one member's computer must be reachable from the internet for teammates on other networks to connect. If none is, a team can run a relay with `ehiko relay --listen 0.0.0.0:7071` on any reachable machine and point the host at it with `ehiko config relay ADDRESS`. A relay only passes traffic on, but connections aren't encrypted, so it can read what passes through.
 
 ## The VS Code extension
 
@@ -223,7 +223,7 @@ In each project you decide what the assistant may do. Nothing is allowed until y
 
 ### Sharing a model with the team
 
-A teammate with a strong computer can run `ehiko ai share` in the team's project. It prints a code, and others add the model with `ehiko ai add NAME CODE --shared`. Requests are signed so that only members of the team can use the model, and the person sharing it can't tell which member asked. The person sharing it does see the questions and code that are sent, like any teammate could.
+A teammate with a strong computer can run `ehiko ai share` in the team's project. It prints a code, and others add the model with `ehiko ai add NAME CODE --shared`. Requests are signed so that only members of the team can use the model, and the signature doesn't show which member asked. The person sharing it can still see the network address a request comes from. The person sharing it does see the questions and code that are sent, like any teammate could.
 
 ### Smaller helpers
 
@@ -239,7 +239,7 @@ A teammate with a strong computer can run `ehiko ai share` in the team's project
 
 ## Agents
 
-Agents are team members that an AI model runs. Each one has its own identity, its own copy of the project and its own model, so agents can come from different AI labs. Their comments, approvals and proposals are anonymous like everyone else's, so nobody can tell whether a person or an agent sent something. The same rules apply too: an agent can't approve its own change or approve twice.
+Agents are team members that an AI model runs. Each one has its own identity, its own copy of the project and its own model, so agents can come from different AI labs. Their comments, approvals and proposals are anonymous like everyone else's, so an approval doesn't show whether a person or an agent sent it. Reviews that agents post start with "AI review". The same rules apply too: an agent can't approve its own change or approve twice.
 
 ```sh
 ehiko agent add reviewer --model qwen2.5-coder:14b
@@ -266,7 +266,7 @@ Ehiko stays out of Git's way. Its `.ehiko` folder hides itself from Git, and in 
 
 `ehiko import-git PATH` brings in the history of a Git repository. `ehiko start` does this automatically when the folder already has one. Local branches come in with their names. Branches that only exist on a remote, such as `origin/feature`, come in as `feature`. If a local branch and its remote differ, the remote one comes in as `origin-NAME`. Tags, submodules, authors and dates stay out. `ehiko export-git DIR` writes a plain Git copy of your project, with authors and times hidden.
 
-Ehiko does not keep a live two-way connection with GitHub, because GitHub can read what you store there, which is what Ehiko is designed to avoid.
+Ehiko does not keep a live two-way connection with GitHub. To put a copy there, write one with `ehiko export-git` and push it with Git.
 
 ## Keeping your work safe
 
@@ -301,7 +301,7 @@ The folder gets your projects, compressed, and a copy of your password file. Any
 ehiko bring-back 1 --from E:\
 ```
 
-Ehiko asks for your password. Without the password, add your recovery password or all 26 recovery words with `--words "..."`.
+Ehiko asks for your password. Without the password, add your recovery password or all 26 recovery words with `--words "TEXT"`.
 
 In a team, the host also keeps the shared history. After you get your identity back, joining the team again brings that history back. Ideas you hadn't shared are only in your own backups.
 

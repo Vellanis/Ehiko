@@ -32,7 +32,8 @@ When a teammate's computer is online, your change goes to it first and it passes
 
 Sometimes a team needs to know who did something, for example after a serious abuse. Each proof carries the author's identity in a form that only a majority of the team's members can open together. A team can name a smaller group of auditors instead, and then only enough of them together can open it.
 
-A request to reveal an author must name the entry and give a reason. Members can see the request, its reason and who approved it.
+A request to reveal an author must name the entry and give a reason. Members can see who asked, the reason and who approved it.
+
 ### Issues, line comments and checks
 
 Issues live in the team's history next to comments. Members open, comment on, label, assign, link, edit and close them. A save message with "fixes #12" closes issue 12 when the change reaches main.
@@ -46,6 +47,7 @@ A file called `ehiko.checks` on main lists commands, such as `tests: cargo test`
 The rules live in a file in the project called `ehiko.policy`. They say who may change which files and how many approvals a change needs. Changing the rules is itself a change that has to follow the current rules.
 
 Team changes, such as adding members, removing members, choosing auditors and moving the host, go through anonymous votes. The team decides who may vote on them and how many votes are needed.
+
 ### The host puts things in order but decides nothing
 
 A team has a host. The host collects changes and votes and puts them in order in a shared history made of numbered, signed blocks.
@@ -53,11 +55,13 @@ A team has a host. The host collects changes and votes and puts them in order in
 The host does not decide what is allowed. Members' computers check the blocks, proofs and rules on their own, and work out the main version for themselves. A host that tries to cheat is caught, because its blocks fail those checks.
 
 If a host shows different members different histories, `ehiko witness` turns the two conflicting signed blocks into proof that the host lied. If the host drops a submission, the member's computer notices that its change did not arrive.
+
 ### The team can replace the host
 
-Any member can offer to host, and the members who decide team changes can vote to move. If the old host is still running, it seals the votes and steps down. If it has disappeared, the new host collects the votes and continues the history from its own copy. Members' computers accept the new host only when the move carries enough valid votes.
+Any member can offer to host, and the members who decide team changes can vote to move. If the old host is still running, it adds the votes to the history and steps down. If it has disappeared, the new host collects the votes and continues the history from its own copy. Members' computers accept the new host only when the move carries enough valid votes.
 
 A team can also name backup hosts in advance with `ehiko settings backup-hosts`. If the host stays offline for longer than the team chose, ten minutes by default, members' computers vote for the first backup that answers on their own. The backup takes over once enough votes arrive, and nobody has to run `ehiko vote-host` by hand.
+
 ### Agreeing without a single host
 
 A team can choose to have no single computer in charge of the order. With `ehiko settings ordering validators`, members who hold votes run `ehiko validate`, and their computers agree on each block together.
@@ -67,6 +71,7 @@ In this mode, members send their changes straight to the validators. The host on
 A block counts when validators holding more than two thirds of all votes have signed it. If too few validators are online to agree, and validators holding more than a third of the votes ask for help, the host adds the block as a fallback.
 
 Members can give their vote to someone else with `ehiko delegate NAME`. Members can see how many votes each person holds, but not who gave them.
+
 ### Teammates on different networks
 
 Members' computers that run Ehiko keep the full history and talk to the computers of other members. The idea comes from how Bitcoin nodes work.
@@ -77,6 +82,7 @@ Members' computers that run Ehiko keep the full history and talk to the computer
 - A change sent while the host is offline first goes quietly to one teammate and then spreads to the others. This makes it harder for the first computer that sees the change to tell who made it. The change goes in as soon as the host is back.
 
 Peers carry and keep the history, but they do not decide it. New blocks still come from the host, or from the validators when that mode is on.
+
 ### Your identity
 
 Your identity is a private key. If you chose a recovery password in setup, the key is made from it with Argon2id, using a lot of memory so that each guess is slow. Otherwise the key is random. It is not made from your everyday password. On Windows it is protected so that only your Windows account on that computer can open it. On Linux and macOS it is stored in a file only you can read.
@@ -84,6 +90,7 @@ Your identity is a private key. If you chose a recovery password in setup, the k
 If you set a password, Ehiko also keeps the key in a password file. Your password is stretched with Argon2id into a key that opens a random vault key, and the vault key opens your identity. Changing the password only changes the first step. In `session` mode, this password file is the only copy on disk while Ehiko is locked. A copy goes with your backups, so a new computer can open them with your password.
 
 Your recovery words are the key itself in a form you can write down: 26 words from a list of 2048. The last 30 bits are a CRC check, which catches any single wrong word and any two neighbouring words swapped, and lets through about one other mistake in a billion. The first four letters of each word are enough. Ehiko 0.15.1 and older wrote 24 words with a weaker check that misses about 1 mistake in 256. Those lists still work, and Ehiko then asks you to write down the new 26 words, which hold the same key. Both the recovery password and the words give the same key.
+
 ### Backups
 
 Each backup holds the project's `.ehiko` folder, compressed, and a record of your unsaved files. Backups aren't encrypted. The password file that goes with them protects only your key.
@@ -115,6 +122,7 @@ Proofs grow by 64 bytes per member, which is comfortable up to a few hundred mem
 ### Anonymous tokens
 
 The host does not check ring signatures. Instead, each member asks for a batch of blinded tokens once per window of 30 blocks and signs that request with their own key. The host signs the batch with the epoch's token key and proves with a batched DLEQ proof that it used the key published in the signed block header. Each anonymous message spends one token. The host can check a token quickly and refuse a second spend, but the blinding is designed to stop it from linking a token to the request it came from.
+
 ### Connections
 
 Requests and responses are plain. A request for history carries the member's Ed25519 signature over the host's key, the time, a random nonce and the request, and the host checks the signer against the team's members. Each response is signed with the host's long-term key over the nonce and the response, and the client checks it against the key it pinned when it joined. Anonymous submissions carry no signature.
@@ -124,6 +132,7 @@ For readers who aren't members, the host replaces each anonymous entry with its 
 ### Accounts
 
 The identity key sits in an envelope that is opened with an OPRF (2HashDH) and Argon2id. New envelopes use 256 MiB of memory and 3 passes. Envelopes made by older versions keep their settings until the password is changed or recovered. Invite codes are stretched with Argon2id at 64 MiB and 3 passes. The login protocol is designed so the host does not see the password or anything that could replace it, and guessing a password needs the host, which limits attempts.
+
 ### Blocks
 
 Blocks have heights instead of timestamps. They are hash-linked and signed. Each block is one anonymity round, in which submissions are shuffled.
@@ -131,17 +140,20 @@ After verifying the history, a computer saves a checkpoint, so the next check on
 
 ### Validator agreement
 
-Validator mode follows a Tendermint-style protocol with propose, prevote and precommit rounds, locking and per-round timeouts. It stays safe as long as dishonest validators hold less than a third of the votes. If a height is not agreed after three rounds, validators sign a fallback message and refuse to commit at that height, and the host seals the block once those signatures hold more than a third of the votes. A fork between an agreed block and a fallback block would need a validator to sign both, and those two signatures are the proof.
+Validator mode follows a Tendermint-style protocol with propose, prevote and precommit rounds, locking and per-round timeouts. It stays safe as long as dishonest validators hold less than a third of the votes. If a height is not agreed after three rounds, validators sign a fallback message and refuse to commit at that height, and the host signs the block once those signatures hold more than a third of the votes. A fork between an agreed block and a fallback block would need a validator to sign both, and those two signatures are the proof.
+
 ### Teams without a host
 
 When the team votes for `ehiko settings host none`, the host's key in the team's history becomes empty. From the next block on, only blocks signed by validators holding more than two thirds of the votes count, and the fallback that needs the host's signature can no longer happen. Members' computers switch their connection to a validator that answers, and download new blocks from validators.
 
-A newcomer signs a join request with their own key and sends it to a validator. The request only counts in a team without a host, and only once per name and key. A member then lets them in with the usual vote. Joining with a host password needs a host, so members of such a team use their recovery words on a new computer.
+A newcomer signs a join request with their own key and sends it to a validator. The request only counts in a team without a host, and only once per name and key. A member then lets them in with the usual vote. Joining with a host password needs a host, so members of such a team use their recovery password or recovery words on a new computer.
+
 ### Validators and backup hosts
 
-When the team uses validators, a member's computer sends each entry to all validators in parallel and waits for it to appear in a block. If it has not appeared after 8 seconds, it also gives the entry to the host, which needs it to seal a fallback block. If the member uses a relay, entries go through the relay to the host instead, so validators do not learn the member's network address.
+When the team uses validators, a member's computer sends each entry to all validators in parallel and waits for it to appear in a block. If it has not appeared after 8 seconds, it also gives the entry to the host, which needs it to add a fallback block. If the member uses a relay, entries go through the relay to the host instead, so validators do not learn the member's network address.
 
 Backup hosts are a team setting, chosen by vote, with up to five computers and a waiting time. A member's computer notes when the host first stopped answering. After the waiting time, if the member can vote on team changes, it casts an anonymous vote to move hosting to the first backup that answers with the expected key. This is the same vote as `ehiko vote-host`, so the usual vote threshold applies.
+
 ### Peer network
 
 Peer messages exchange addresses and heights, announce new blocks, check reachability from outside, and spread offline submissions with Dandelion++ (stem then fluff). Port mapping uses UPnP. Each host also runs a small relay hub, so that members who can't be reached directly can keep a tunnel open through a reachable teammate. Each peer node signs its node key with its owner's member key. Nodes pass submissions on only to nodes vouched for by a current member, the host and validators, and the host shares only those addresses.

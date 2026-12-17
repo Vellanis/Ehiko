@@ -29,7 +29,7 @@ Ehiko is code hosting that your team runs itself. It keeps the history of your c
 
 <img src="docs/assets/icons/rules.svg" width="18" align="top" alt=""> **Team decisions.** Agree on rules together instead of one admin deciding.
 
-<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Agents on the team.** Add AI agents as members. They review proposals, run checks, fix issues and approve each other's work, and nobody can tell whether a person or an agent sent something. See [agents](docs/USING_EHIKO.md#agents).
+<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Agents on the team.** Add AI agents as members. They review proposals, run checks, fix issues and approve each other's work, and their approvals are anonymous like everyone else's. See [agents](docs/USING_EHIKO.md#agents).
 
 ### How it looks
 
@@ -78,7 +78,7 @@ You can also build it from source with Rust 1.89 or newer: `cargo install --path
 
 If you use VS Code, install the [Ehiko extension](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko) from the Visual Studio Marketplace, or search for **Ehiko** in the Extensions panel. Then open a folder, click the **E** icon and choose **Start a project here**.
 
-To see what Ehiko does before you invite anyone, run `ehiko practice`. Ehiko plays three teammates on your computer who comment on and approve your change without their names, and then the team votes, by majority, to reveal who wrote one comment. Then it makes a sample project for you to try things in. Nothing leaves your computer.
+To see what Ehiko does before you invite anyone, run `ehiko practice`. Ehiko plays three teammates on your computer who comment on and approve your change anonymously, and then the team votes, by majority, to reveal who wrote one comment. Then it makes a sample project for you to try things in. Nothing leaves your computer.
 
 ```sh
 ehiko practice
