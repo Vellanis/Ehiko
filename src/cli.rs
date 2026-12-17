@@ -78,7 +78,8 @@ Everyday
   sync                       get the team's latest
   conflicts / keep mine|theirs|both     see overlapping changes side by side / pick one
   ask \"question\"             suggests the command for what you want (never runs it)
-  practice                   a safe sample project to try things in
+  practice [--alone]         watch a practice team review your change anonymously, then get a sample project
+  agent add|allow|run|list   team members that an AI model runs: review, approve, run checks, fix issues
 
 Start and join
   start [dir] [--preset P]   begin a project (presets: just-me, small-team, company, open-source)
@@ -214,7 +215,7 @@ pub fn run(argv: Vec<String>) -> Result<()> {
     let rest = argv[1..].to_vec();
     crate::setup::offer(&cmd);
     let log = crate::guide::COMMANDS.contains(&cmd.as_str()) && crate::journal::should_log(&cmd, &rest);
-    let long_running = matches!(cmd.as_str(), "host" | "serve" | "validate" | "relay" | "watch") && !rest.iter().any(|a| a == "--background" || a == "--stop");
+    let long_running = (matches!(cmd.as_str(), "host" | "serve" | "validate" | "relay" | "watch") && !rest.iter().any(|a| a == "--background" || a == "--stop")) || (cmd == "agent" && rest.first().is_some_and(|a| a == "run") && !rest.iter().any(|a| a == "--once"));
     if log && long_running {
         crate::journal::record(&cmd, &rest, "started");
     }
@@ -256,7 +257,8 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "share" => crate::guide::share(&a)?,
         "idea" => crate::guide::idea(&a)?,
         "ideas" => crate::guide::ideas(&a)?,
-        "practice" => crate::guide::practice()?,
+        "practice" => crate::practice::practice(&a)?,
+        "agent" => crate::agent::cmd(&a)?,
         "peers" => crate::guide::peers(&a)?,
         "invite" => crate::guide::invite(&a)?,
         "conflicts" => crate::guide::conflicts(&a)?,

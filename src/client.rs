@@ -1743,14 +1743,15 @@ pub fn update(r: &mut Repo) -> Result<(View, UpdateReport)> {
         }
     };
     let mut v = replay(r)?;
+    let mut notes: Vec<(u64, String)> = Vec::new();
     if let Some(addr) = failover {
-        v.events.push((u64::MAX, format!("the team's host has been offline too long, so you voted to move hosting to the backup host {addr}")));
+        notes.push((u64::MAX, format!("the team's host has been offline too long, so you voted to move hosting to the backup host {addr}")));
     }
     if let Some(addr) = follow_host(r, &v)? {
-        v.events.push((v.height, format!("hosting moved to {addr} — this project now talks to it (set a relay again with `ehiko settings relay ADDR` if you use one)")));
+        notes.push((v.height, format!("hosting moved to {addr} — this project now talks to it (set a relay again with `ehiko settings relay ADDR` if you use one)")));
     }
     if let Some(addr) = follow_validators(r, &v)? {
-        v.events.push((v.height, format!("the team has no host, so this project now gets its updates from the validator at {addr}")));
+        notes.push((v.height, format!("the team has no host, so this project now gets its updates from the validator at {addr}")));
     }
     let rem = require_remote(r)?;
     refresh_peers(r, &rem);
@@ -1765,6 +1766,7 @@ pub fn update(r: &mut Repo) -> Result<(View, UpdateReport)> {
         fetch(r, &rem)?;
         v = replay(r)?;
     }
+    v.events.extend(notes);
     let mut caught_up = None;
     if let Some(m) = v.main {
         let local = r.state.branches.get("main").copied();
@@ -2155,7 +2157,36 @@ pub fn audit_request(r: &mut Repo, target: &str, reason: &str) -> Result<Hash> {
     Ok(v2.unmasks.last().map(|u| u.id).unwrap_or(id))
 }
 
+pub fn reveal_by_majority(r: &mut Repo) -> Result<bool> {
+    for _ in 0..8 {
+        let (v, _) = update(r)?;
+        if v.org.reveal_majority {
+            return Ok(true);
+        }
+        if v.org.audit_round().is_some() {
+            let rem = require_remote(r)?;
+            submit_gov(r, &rem, &v, GovOp::SetRevealByMajority { on: true })?;
+            let (v, _) = update(r)?;
+            return Ok(v.org.reveal_majority);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(false)
+}
+
+pub struct RevealVote {
+    pub result: Option<String>,
+    pub agreed: usize,
+    pub needed: u32,
+    pub total: usize,
+    pub majority: bool,
+}
+
 pub fn audit_approve(r: &mut Repo, request: &str) -> Result<Option<String>> {
+    Ok(reveal_vote(r, request)?.result)
+}
+
+pub fn reveal_vote(r: &mut Repo, request: &str) -> Result<RevealVote> {
     let (v, _) = update(r)?;
     let rem = require_remote(r)?;
     let u = v.unmasks.iter().find(|u| hex(&u.id).starts_with(request)).ok_or_else(|| err!("no unmask request {request}"))?.clone();
@@ -2164,7 +2195,15 @@ pub fn audit_approve(r: &mut Repo, request: &str) -> Result<Option<String>> {
     let (d, proof) = threshold::partial_decrypt(&u.id, &share, &t.audit.0);
     submit_signed(&rem, &r.id.key, SignedBody::PartialDecrypt { request: u.id, index: idx, d, proof })?;
     let (v2, _) = update(r)?;
-    Ok(v2.unmasks.iter().find(|x| x.id == u.id).and_then(|x| x.result.clone()))
+    let now = v2.unmasks.iter().find(|x| x.id == u.id);
+    let needed = v2.org.round(t.audit_round).map(|x| x.threshold).unwrap_or(1);
+    Ok(RevealVote {
+        result: now.and_then(|x| x.result.clone()),
+        agreed: now.map(|x| x.approvals.len()).unwrap_or(0),
+        needed,
+        total: v2.org.round(t.audit_round).map(|x| x.accounts.len()).unwrap_or(0),
+        majority: v2.org.round(t.audit_round).is_some_and(|x| x.accounts.len() > 1 && x.threshold == crate::chain::OrgState::majority(x.accounts.len()) && v2.org.reveal_majority),
+    })
 }
 
 pub fn proof_bytes(p: &RingProof) -> usize {

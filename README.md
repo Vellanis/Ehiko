@@ -29,6 +29,8 @@ Ehiko is code hosting that your team runs itself. It keeps the history of your c
 
 <img src="docs/assets/icons/rules.svg" width="18" align="top" alt=""> **Team decisions.** Agree on rules together instead of one admin deciding.
 
+<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Agents on the team.** Add AI agents as members. They review proposals, run checks, fix issues and approve each other's work, and nobody can tell whether a person or an agent sent something. See [agents](docs/USING_EHIKO.md#agents).
+
 ### How it looks
 
 <p align="center">
@@ -52,7 +54,7 @@ You save a change on your computer. A computer your team runs stores it, compres
 
 Code is stored plain and compressed, so the team, the host and your network can read it. The host only hands the code to team members. People outside the team see the team's names and votes, which they need to join, but not its code or comments.
 
-Approvals, comments, issues and check results carry no names. Ring signatures prove that a team member sent them without showing which one. When a teammate's computer is online, your changes go out through it, so the host can't link them to your network address. Team auditors can reveal the author of one anonymous entry, and the whole team sees that this happened.
+Approvals, comments, issues and check results carry no names. Ring signatures prove that a team member sent them without showing which one. When a teammate's computer is online, your changes go out through it, so the host sees that teammate's network address instead of yours. Revealing who wrote one anonymous entry takes a majority vote of all members, and the whole team sees the request and the result. A team can name a smaller group of auditors instead.
 
 If the host goes offline, the team can let validators carry on, let a backup host take over, or vote to run with no host at all. The [limitations](docs/LIMITATIONS.md) page lists what Ehiko doesn't hide.
 
@@ -75,6 +77,12 @@ curl -fsSL https://github.com/Vellanis/Ehiko/releases/latest/download/install.sh
 You can also build it from source with Rust 1.89 or newer: `cargo install --path .` in a copy of this repository.
 
 If you use VS Code, install the [Ehiko extension](https://marketplace.visualstudio.com/items?itemName=Vellanis.ehiko) from the Visual Studio Marketplace, or search for **Ehiko** in the Extensions panel. Then open a folder, click the **E** icon and choose **Start a project here**.
+
+To see what Ehiko does before you invite anyone, run `ehiko practice`. Ehiko plays three teammates on your computer who comment on and approve your change without their names, and then the team votes, by majority, to reveal who wrote one comment. Then it makes a sample project for you to try things in. Nothing leaves your computer.
+
+```sh
+ehiko practice
+```
 
 If you prefer the terminal, these commands start a project and invite your team.
 

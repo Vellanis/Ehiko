@@ -45,7 +45,7 @@ ehiko switch main                 # go back to the main version
 | `ehiko conflicts` | Shows places where two changes edited the same lines, side by side. |
 | `ehiko keep mine` / `theirs` / `both` | Picks which version to keep where changes overlap. |
 | `ehiko ask "QUESTION"` | Suggests the command for what you want to do. It doesn't run it. |
-| `ehiko practice` | Makes a small sample project where you can try things safely. |
+| `ehiko practice` | Plays a practice team on your computer: three teammates comment on and approve your change anonymously, and the team votes by majority to reveal who wrote one comment. Then it makes a small sample project where you can try things safely. `--alone` makes only the sample project. |
 
 ## Starting and joining
 
@@ -179,8 +179,9 @@ Team rules change by vote, so no single person decides alone.
 | `ehiko settings` | Shows the team's rules and this computer's settings. |
 | `ehiko settings who-decides GROUP` | Proposes which group votes on team changes, such as `admins` or `everyone`. |
 | `ehiko settings votes-needed N` | Proposes how many votes a team change needs. |
-| `ehiko settings auditors A,B --needs N` | Proposes the auditors. Together, N of them can reveal who wrote an abusive entry. |
-| `ehiko settings unmask-needs N` | Changes how many auditors must agree. |
+| `ehiko settings auditors majority` | Proposes that revealing who wrote an abusive entry takes a majority vote of all members. New teams start this way. |
+| `ehiko settings auditors A,B --needs N` | Proposes named auditors instead. Together, N of them can reveal who wrote an abusive entry. |
+| `ehiko settings unmask-needs N` | Changes how many auditors must agree, when the team has named auditors. |
 | `ehiko settings ai-model NAME` | Proposes one AI model for the whole team. Each member can still pick their own. |
 | `ehiko config` | Shows this computer's own settings. |
 | `ehiko config NAME on` / `off` | Changes one of them. See the list below. |
@@ -307,14 +308,27 @@ Smaller helpers for everyday tasks:
 | `ehiko assist model NAME` | Picks the Ollama model the helpers use. |
 | `ehiko assist prompt "TEXT"` | Prints the text the helpers would send to the model, so you can check it. |
 
+## Agents
+
+Agents are team members that an AI model runs on your computer. Their comments, approvals and proposals are anonymous, like everyone else's.
+
+| Command | What it does |
+|---|---|
+| `ehiko agent add NAME [--model MODEL]` | Adds an agent to the team. It asks to join like a person, and you or the team let it in, in the `agents` group. |
+| `ehiko agent allow NAME JOB...` | Gives it jobs: `review` posts its model's review as an anonymous comment, `approve` approves when every model it uses would, `check` runs the team's checks, `fix` works on issues labelled `agent` or assigned to it and proposes a fix, and `run "COMMAND"` lets it run a command to test its fixes. |
+| `ehiko agent deny NAME JOB...` | Takes jobs back. |
+| `ehiko agent list` | Lists this team's agents on this computer, with their model and jobs. |
+| `ehiko agent run [NAME] [--once] [--every 60s]` | Lets the agents work on new proposals and issues, once or on a schedule. |
+| `ehiko agent remove NAME` | Removes an agent from this computer. `ehiko admin remove NAME` takes it out of the team. |
+
 ## Less common
 
 ### Privacy extras
 
 | Command | What it does |
 |---|---|
-| `ehiko audit request ID --reason "TEXT"` | Asks the auditors to reveal who wrote one entry. The request is visible to all members. |
-| `ehiko audit approve ID` | An auditor approves such a request. |
+| `ehiko audit request ID --reason "TEXT"` | Asks the team to reveal who wrote one entry. The request is visible to all members. |
+| `ehiko audit approve ID` | Votes to reveal. With the majority rule, the author is revealed once more than half of all members agree. With named auditors, once enough of them agree. |
 | `ehiko heads` / `ehiko witness LINE` | Checks that the host shows members the same history. One member shares a line from `heads`, another checks it with `witness`. |
 
 ### Your identity on this computer

@@ -43,6 +43,10 @@ Admins and the members who decide team changes let people in. Requiring several 
 
 Check results are reports from members. A member could report a false result, so look at how many members passed or failed a check before you approve.
 
+With the majority rule for revealing an author, each person and each agent counts as one member. Someone who runs several agents in the team holds several of those votes, so the team decides who it lets in.
+
+A new key round for revealing starts each time someone joins or leaves, and it's ready only once every member's computer has added its share. Until then, new entries use the previous round's key. An entry can only be revealed by a majority of the members of the round it was made in, so after many of them leave, an old entry may stay anonymous.
+
 If one person holds a third or more of all votes in validator mode and then disappears, the team can't agree on new blocks or even fall back to the host until that person returns or the others change the votes.
 
 ## Teams without a host
@@ -73,6 +77,8 @@ Anonymous proofs grow by 64 bytes for each member, which is fine for teams of up
 - Commands you allow the assistant to run, such as tests, run with your own rights on a copy of your files. They are not in a sandbox, so only allow commands you would run yourself.
 - A model on another computer, or one a teammate shares, sees the questions and code you send it. Shared models are limited to team members.
 - Ehiko speaks plain HTTP to model servers, so cloud models need a local gateway.
+- An agent with the `check` job runs the team's checks on other members' proposals on your computer, without asking first, so their code runs with your rights. Only give that job in a team you trust.
+- An agent with the `approve` job approves when its models would. If agents shouldn't decide alone, make the team's rules ask for an approval from a group of people too.
 - Small models follow the step-by-step format less reliably. A larger model gives better results for `ehiko ai do` and `ehiko ai swarm`.
 
 ## Backups

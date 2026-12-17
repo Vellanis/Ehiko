@@ -130,6 +130,7 @@ pub enum GovOp {
     SetOrdering { consensus: bool },
     SetBackupHosts { hosts: Vec<([u8; 32], String)>, after_secs: u32 },
     SetTeamModel { name: String },
+    SetRevealByMajority { on: bool },
 }
 
 impl GovOp {
@@ -174,6 +175,9 @@ impl GovOp {
             GovOp::SetTeamModel { name } => {
                 e.u8(10).str(name);
             }
+            GovOp::SetRevealByMajority { on } => {
+                e.u8(11).u8(*on as u8);
+            }
         }
         e.finish()
     }
@@ -200,6 +204,7 @@ impl GovOp {
                 GovOp::SetBackupHosts { hosts, after_secs: d.u32()? }
             }
             10 => GovOp::SetTeamModel { name: d.str()? },
+            11 => GovOp::SetRevealByMajority { on: d.u8()? != 0 },
             k => bail!("unknown governance op {k}"),
         })
     }
@@ -228,6 +233,9 @@ impl GovOp {
             }
             GovOp::SetTeamModel { name } => {
                 if name.is_empty() { "no shared AI model for the team".into() } else { format!("the team's AI model is {name}") }
+            }
+            GovOp::SetRevealByMajority { on } => {
+                if *on { "revealing an author takes a majority vote of all members".into() } else { "revealing an author goes back to named auditors".into() }
             }
         }
     }
@@ -675,6 +683,7 @@ pub struct OrgState {
     pub backup_hosts: Vec<([u8; 32], String)>,
     pub backup_after_secs: u32,
     pub team_model: String,
+    pub reveal_majority: bool,
 }
 
 pub const EVERYONE: &str = "everyone";
@@ -825,6 +834,20 @@ impl OrgState {
 
     pub fn ring_keys(&self, groups: &[String]) -> Vec<[u8; 32]> {
         self.ring(groups).iter().map(|p| p.compress()).collect()
+    }
+
+    pub fn majority(n: usize) -> u32 {
+        (n / 2 + 1) as u32
+    }
+
+    fn majority_round(&mut self) {
+        let accounts: Vec<String> = self.members.keys().cloned().collect();
+        if accounts.is_empty() {
+            return;
+        }
+        let threshold = Self::majority(accounts.len());
+        let round = self.audit_rounds.last().map(|r| r.round + 1).unwrap_or(1);
+        self.audit_rounds.push(AuditRound { round, accounts, threshold, deals: BTreeMap::new() });
     }
 
     pub fn audit_round(&self) -> Option<&AuditRound> {
@@ -1073,6 +1096,11 @@ impl OrgState {
                     bail!("a model name is one word of up to 120 characters, like qwen2.5-coder:14b");
                 }
             }
+            GovOp::SetRevealByMajority { on } => {
+                if *on == self.reveal_majority {
+                    bail!("{}", if *on { "revealing already takes a majority vote" } else { "revealing already goes to named auditors" });
+                }
+            }
         }
         Ok(())
     }
@@ -1163,10 +1191,16 @@ impl OrgState {
             GovOp::AddMember { account, pubkey, groups } => {
                 self.pending.remove(account);
                 self.members.insert(account.clone(), Member { pubkey: *pubkey, groups: groups.iter().filter(|g| *g != EVERYONE).cloned().collect() });
+                if self.reveal_majority {
+                    self.majority_round();
+                }
             }
             GovOp::RemoveMember { account } => {
                 if let Some(m) = self.members.remove(account) {
                     self.removals.push((height, m.pubkey));
+                }
+                if self.reveal_majority {
+                    self.majority_round();
                 }
                 let voters = self.gov_ring().len() as u32;
                 self.admin_threshold = self.admin_threshold.min(voters.max(1));
@@ -1177,6 +1211,7 @@ impl OrgState {
                 }
             }
             GovOp::SetAuditors { accounts, threshold } => {
+                self.reveal_majority = false;
                 let round = self.audit_rounds.last().map(|r| r.round + 1).unwrap_or(1);
                 self.audit_rounds.push(AuditRound { round, accounts: accounts.clone(), threshold: *threshold, deals: BTreeMap::new() });
             }
@@ -1196,6 +1231,12 @@ impl OrgState {
                 self.backup_after_secs = *after_secs;
             }
             GovOp::SetTeamModel { name } => self.team_model = name.clone(),
+            GovOp::SetRevealByMajority { on } => {
+                self.reveal_majority = *on;
+                if *on {
+                    self.majority_round();
+                }
+            }
         }
         self.applied_ops.push((height, op));
         self.epoch += 1;
@@ -1225,3 +1266,69 @@ mod team_model_tests {
         assert_ne!(GovOp::SetTeamModel { name: "a".into() }.id(), GovOp::SetTeamModel { name: "b".into() }.id());
     }
 }
+#[cfg(test)]
+mod majority_tests {
+    use super::*;
+
+    fn add(o: &mut OrgState, h: u64, name: &str) {
+        let k = crate::crypto::ed25519::SigningKey::generate();
+        o.pending.insert(name.into(), k.public);
+        o.apply_op(h, GovOp::AddMember { account: name.into(), pubkey: k.public, groups: vec![] });
+    }
+
+    fn latest(o: &OrgState) -> (Vec<String>, u32) {
+        let r = o.latest_round().unwrap();
+        (r.accounts.clone(), r.threshold)
+    }
+
+    #[test]
+    fn majority_is_more_than_half() {
+        assert_eq!((1..=7).map(OrgState::majority).collect::<Vec<_>>(), vec![1, 2, 2, 3, 3, 4, 4]);
+    }
+
+    #[test]
+    fn the_reveal_group_follows_the_members() {
+        let mut o = OrgState::default();
+        add(&mut o, 1, "ana");
+        assert!(o.audit_rounds.is_empty(), "without the rule, joining doesn't change who can reveal");
+        o.apply_op(2, GovOp::SetRevealByMajority { on: true });
+        assert!(o.reveal_majority);
+        assert_eq!(latest(&o), (vec!["ana".to_string()], 1));
+        add(&mut o, 3, "ben");
+        add(&mut o, 4, "cleo");
+        assert_eq!(latest(&o), (vec!["ana".to_string(), "ben".into(), "cleo".into()], 2));
+        add(&mut o, 5, "dan");
+        assert_eq!(latest(&o).1, 3);
+        o.apply_op(6, GovOp::RemoveMember { account: "dan".into() });
+        assert_eq!(latest(&o), (vec!["ana".to_string(), "ben".into(), "cleo".into()], 2));
+        let rounds: Vec<u64> = o.audit_rounds.iter().map(|r| r.round).collect();
+        assert_eq!(rounds, vec![1, 2, 3, 4, 5], "each change starts a new round, so older entries keep their own key");
+    }
+
+    #[test]
+    fn named_auditors_turn_the_majority_rule_off() {
+        let mut o = OrgState::default();
+        add(&mut o, 1, "ana");
+        add(&mut o, 2, "ben");
+        o.apply_op(3, GovOp::SetRevealByMajority { on: true });
+        assert!(o.check_op(&GovOp::SetRevealByMajority { on: true }).is_err(), "turning it on twice is refused");
+        o.apply_op(4, GovOp::SetAuditors { accounts: vec!["ana".into()], threshold: 1 });
+        assert!(!o.reveal_majority);
+        let n = o.audit_rounds.len();
+        add(&mut o, 5, "cleo");
+        assert_eq!(o.audit_rounds.len(), n, "with named auditors, a new member doesn't change the auditors");
+        assert!(o.check_op(&GovOp::SetRevealByMajority { on: false }).is_err());
+    }
+
+    #[test]
+    fn the_rule_round_trips_and_reads_well() {
+        for on in [true, false] {
+            let op = GovOp::SetRevealByMajority { on };
+            let bytes = op.encode();
+            assert_eq!(GovOp::decode(&mut Dec::new(&bytes)).unwrap(), op);
+        }
+        assert_eq!(GovOp::SetRevealByMajority { on: true }.describe(), "revealing an author takes a majority vote of all members");
+        assert_ne!(GovOp::SetRevealByMajority { on: true }.id(), GovOp::SetRevealByMajority { on: false }.id());
+    }
+}
+

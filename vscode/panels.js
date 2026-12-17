@@ -165,7 +165,7 @@ function moreTab(t, d) {
       ["Your vote", el("span", {}, vote, t.my_vote && t.my_vote !== "keep" ? el("button", { class: "link", text: "take back", on: { click: () => send({ type: "delegate", to: "me" }) } }) : null)],
       ["Host", el("span", { class: "mono", text: t.host })],
       ["Blocks", el("span", {}, t.ordering === "validators" ? (t.in_consensus ? "members agree" : "members agree (starting)") : "host orders", t.decider ? el("button", { class: "link", text: "change…", on: { click: () => send({ type: "ordering", value: t.ordering === "validators" ? "host" : "validators" }) } }) : null)],
-      ["Reveal author", el("span", { text: t.auditors ? t.auditors.threshold + " of " + t.auditors.accounts.length + " auditors (" + t.auditors.accounts.join(", ") + ")" : "not set up" })]),
+      ["Reveal author", el("span", { text: !t.auditors ? "not set up" : t.auditors.majority ? "majority vote of all members (" + t.auditors.threshold + " of " + t.auditors.accounts.length + ")" : t.auditors.threshold + " of " + t.auditors.accounts.length + " auditors (" + t.auditors.accounts.join(", ") + ")" })]),
       el("div", { class: "row", style: "margin-top:8px" }, el("button", { class: "sec", text: "Access review", on: { click: () => send({ type: "access" }) } }))));
 }
 function render(d) {

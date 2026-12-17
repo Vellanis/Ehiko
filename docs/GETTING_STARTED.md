@@ -50,6 +50,12 @@ At the end, setup lists the commands for more choices, such as `ehiko config` fo
 
 Run `ehiko upgrade` to install the newest release. Ehiko only installs a release whose manifest is signed with the Ehiko release key, and it checks the size and fingerprint of the download before it replaces anything. Run `ehiko upgrade --check` to see whether a newer release exists without installing it.
 
+## Try it first with a practice team
+
+Run `ehiko practice` before anything else. Ehiko plays three teammates, Ana, Ben and Cleo, on your computer, with the same commands real teammates use. You share a change, Ana comments on a line, Cleo comments and Ben approves, and you see that none of them is named. Then someone asks who wrote Cleo's comment, and the team takes a majority vote, 3 of the 4 of you, to reveal it in front of everyone. Nothing leaves your computer, and the practice team is removed afterwards.
+
+Then Ehiko makes a small sample project called `ehiko-practice` where you can try saving, undoing and side ideas without touching any real work. Delete the folder when you are done. Run `ehiko practice --alone` to get only the sample project.
+
 ## Start your own project
 
 Open a terminal in the folder you want to keep versions of and run `ehiko start`.
@@ -100,10 +106,6 @@ ehiko history
 `ehiko changes` lists the files you changed since your last save. `ehiko compare` shows the exact lines. `ehiko history` lists your saved versions.
 
 If you make a mistake, `ehiko undo` takes back your last command, including any changes it made to your files.
-
-## Practise safely
-
-Run `ehiko practice` to get a small sample project called `ehiko-practice`. Nothing in it is shared, so you can try saving, undoing and side ideas there without touching any real work. Delete the folder when you are done.
 
 ## Invite teammates
 

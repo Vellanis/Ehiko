@@ -103,7 +103,7 @@ fn everyday_commands_and_safety() {
     c.check("api file-history lists versions that touched a file", o.matches("\"id\":").count() >= 4 && o.contains("\"kind\":\"added\""), &o);
     let o = v(&["api", "state"]);
     c.check("api state is JSON with ideas and history", o.starts_with("{\"project\":") && o.contains("\"ideas\":[") && o.contains("\"history\":["), &o);
-    let o = e.run("me", ".", &["practice"]);
+    let o = e.run("me", ".", &["practice", "--alone"]);
     c.check("practice works as a plain command", o.contains("practice project") && e.exists("ehiko-practice/.ehiko"), &o);
 
     c.section("tamper-evident journal");

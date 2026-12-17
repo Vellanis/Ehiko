@@ -6,7 +6,7 @@ use crate::util::{Dec, Enc, Result};
 use crate::{bail, err};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const MAGIC: &[u8; 4] = b"EHCA";
+const MAGIC: &[u8; 4] = b"EHCB";
 
 pub struct Checkpoint {
     pub height: u64,
@@ -157,6 +157,7 @@ pub fn encode_org(e: &mut Enc, o: &OrgState) {
     }
     e.u32(o.backup_after_secs);
     e.str(&o.team_model);
+    e.u8(o.reveal_majority as u8);
 }
 
 fn get_op(d: &mut Dec) -> Result<GovOp> {
@@ -241,6 +242,7 @@ pub fn decode_org(d: &mut Dec) -> Result<OrgState> {
     }
     o.backup_after_secs = d.u32()?;
     o.team_model = d.str()?;
+    o.reveal_majority = d.u8()? != 0;
     Ok(o)
 }
 
@@ -510,14 +512,16 @@ mod tests {
     fn the_team_model_survives_a_checkpoint() {
         let mut o = OrgState::default();
         o.team_model = "qwen2.5-coder:7b".into();
+        o.reveal_majority = true;
         o.backup_after_secs = 600;
         let mut e = Enc::new();
         encode_org(&mut e, &o);
         let bytes = e.finish();
         let back = decode_org(&mut Dec::new(&bytes)).unwrap();
         assert_eq!(back.team_model, "qwen2.5-coder:7b");
+        assert!(back.reveal_majority);
         assert_eq!(back.backup_after_secs, 600);
-        assert_eq!(MAGIC, b"EHCA");
+        assert_eq!(MAGIC, b"EHCB");
     }
 
     #[test]

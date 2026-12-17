@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 const SOLO: &[&str] = &[
-    "help", "version", "sbom", "bench", "ask", "practice", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
+    "help", "version", "sbom", "bench", "ask", "practice", "agent", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
     "branch", "switch", "checkout", "idea", "ideas", "combine", "merge", "conflicts", "keep", "move", "rebase", "copy-change", "cherry-pick", "reverse", "revert", "restore",
     "discard", "undo", "ignore", "backups", "bring-back", "journal", "config", "export-git", "import-git", "recovery-code", "setup", "protect", "unlock", "lock", "release", "release keygen",
     "release sign", "upgrade", "api", "api state", "api history", "api changes", "api file-history", "api diff", "assist", "assist title", "assist explain", "assist check",
@@ -108,8 +108,11 @@ fn every_solo_command_works() {
     t.ok("bench", "measures speed", &o, &["ms"]);
     let o = e.run("al", ".", &["ask", "how do I take back a mistake"]);
     t.ok("ask", "answers a how-to question", &o, &["undo"]);
+    let o = e.run("al", ".", &["agent"]);
+    t.ok("agent", "explains agents and their jobs (the full scenario is in tests/agents.rs)", &o, &["team members that an AI model runs", "review", "approve", "check", "fix"]);
     let o = e.run("al", ".", &["practice"]);
-    t.ok("practice", "makes a practice project", &o, &["practice"]);
+    t.ok("practice", "shows a practice team reviewing anonymously, then makes a practice project", &o, &["anon #1", "approved anonymously", "written by cleo", "made a practice project"]);
+    t.c.check("the practice team leaves no host or files behind", !o.contains("ehiko host --stop") && !e.run("al", "ehiko-practice", &["status"]).contains("background host"), &o);
 
     t.c.section("starting");
     let o = e.run("al", ".", &["start", "solo", "--preset", "just-me"]);
@@ -744,7 +747,7 @@ fn no_command_crashes_on_wrong_input() {
     e.run("al", ".", &["start", "proj", "--preset", "just-me"]);
     e.write("proj/a.txt", "a\n");
     e.run("al", "proj", &["save", "first"]);
-    let env = [("EHIKO_UPDATE_URL", "/nonexistent/manifest.txt"), ("EHIKO_JOIN_WAIT", "1"), ("EHIKO_CONNECT_SECS", "1")];
+    let env = [("EHIKO_UPDATE_URL", "/nonexistent/manifest.txt"), ("EHIKO_JOIN_WAIT", "1"), ("EHIKO_CONNECT_SECS", "1"), ("EHIKO_HOST_BIND", "127.0.0.1")];
     let mut bad = Vec::new();
     let tops: BTreeSet<String> = all_commands().into_iter().filter(|c| !c.contains(' ')).collect();
     assert!(tops.len() > 90, "only {} commands found", tops.len());
@@ -767,5 +770,7 @@ fn no_command_crashes_on_wrong_input() {
             }
         }
     }
+    let stop = e.run("al", "proj", &["host", "--stop"]);
+    assert!(!stop.contains("panicked"), "{stop}");
     assert!(bad.is_empty(), "{} command(s) crashed or hung:\n{}", bad.len(), bad.join("\n---\n"));
 }

@@ -329,7 +329,7 @@ pub fn team(r: &mut Repo) -> Result<String> {
         None => "null".into(),
     };
     let audit = match org.audit_round() {
-        Some(x) => format!("{{\"accounts\":{},\"threshold\":{}}}", strs(&x.accounts), x.threshold),
+        Some(x) => format!("{{\"accounts\":{},\"threshold\":{},\"majority\":{}}}", strs(&x.accounts), x.threshold, org.reveal_majority),
         None => "null".into(),
     };
     Ok(format!(

@@ -89,7 +89,7 @@ pub fn start_project(dir: &Path, preset: Option<&str>) -> Result<Repo> {
 pub fn wizard() -> Result<()> {
     eprintln!("ehiko — code hosting your team runs, with anonymous reviews\n");
     eprintln!("What do you want to do?");
-    let pick = choose("choose 1, 2 or 3: ", &["Start a new project", "Join a team (you got a code like tiger-maple-river-4821)", "Practice first (a safe project just for you, nothing is shared)"])?;
+    let pick = choose("choose 1, 2 or 3: ", &["Start a new project", "Join a team (you got a code like tiger-maple-river-4821)", "Practice first (watch a practice team review a change on this computer, then try things yourself)"])?;
     match pick {
         0 => wizard_start(),
         1 => {
@@ -100,7 +100,10 @@ pub fn wizard() -> Result<()> {
             let a = Args::parse(&[code])?;
             crate::easy::join(&a)
         }
-        _ => practice(),
+        _ => {
+            crate::practice::team_tour()?;
+            practice()
+        }
     }
 }
 

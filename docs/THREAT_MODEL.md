@@ -1,12 +1,12 @@
 # Threat model
 
-This describes what ehiko protects, from whom, and where the limits are. It is reviewed at each release that changes the protocol, the crypto, the relay, the UI server or the release process (see the release checklist).
+This describes what ehiko protects, from whom, and where the limits are. It is reviewed at each release that changes the protocol, the crypto, the relay or the release process (see the release checklist).
 
 ## What we protect
 
 | Asset | Why it matters |
 |---|---|
-| Code and history | The team's work. Must stay unreadable to anyone outside the team, including whoever runs the host or relay. |
+| Code and history | The team's work. Hosts only hand it to team members. It is stored and sent unencrypted, so whoever runs the host, a relay or the network in between can read it. |
 | Who wrote, approved or commented on what | Reviews are anonymous by design; linking an action to a person would undermine that. |
 | Identity keys (and recovery passwords and words) | Whoever holds one can act as that member. |
 | Backups and the password file | Whoever opens them sees the project's files and history. |

@@ -98,6 +98,8 @@ Approvals, comments and likes don't carry your name. Members can check that they
 
 A proposal joins the main version when it has as many approvals as the team's rules require.
 
+If someone abuses anonymity, any member can ask who wrote one entry with `ehiko audit request ID --reason "..."`, using an id from `ehiko review --ids`. Every member sees the request. Each member who agrees runs `ehiko audit approve REQUEST`, and once more than half of all members agree, the author is revealed to everyone. A team can instead name a few auditors with `ehiko settings auditors NAME,NAME --needs 2`, and go back with `ehiko settings auditors majority`.
+
 ### Comments on lines
 
 To point at one line, add the file and line number. In VS Code, open a proposal's changes and click the plus next to a line.
@@ -234,6 +236,27 @@ A teammate with a strong computer can run `ehiko ai share` in the team's project
 - `ehiko assist resolve FILE` suggests how to combine overlapping changes.
 - `ehiko assist paraphrase TEXT` rewrites a comment so that your writing style does not give you away.
 - `ehiko assist pull MODEL` downloads a model through Ollama.
+
+## Agents
+
+Agents are team members that an AI model runs. Each one has its own identity, its own copy of the project and its own model, so agents can come from different AI labs. Their comments, approvals and proposals are anonymous like everyone else's, so nobody can tell whether a person or an agent sent something. The same rules apply too: an agent can't approve its own change or approve twice.
+
+```sh
+ehiko agent add reviewer --model qwen2.5-coder:14b
+ehiko agent allow reviewer approve check fix
+ehiko agent run reviewer
+```
+
+`agent add` asks the team to let the agent in, in the `agents` group. If you decide on team changes alone, it joins at once. Otherwise the team votes, like for a person. An agent starts with one job, `review`: it reads each new proposal with its model and posts the review as an anonymous comment. `ehiko agent allow` gives it more:
+
+- `approve` approves a proposal when every model it uses would approve.
+- `check` runs the team's checks from `ehiko.checks` on each new proposal and posts the result.
+- `fix` works on open issues labelled `agent` or assigned to the agent. It makes the change in its own copy, proposes it for review and says so on the issue.
+- `run "cargo test"` lets it run that command to test its fixes.
+
+`ehiko agent run` keeps the agents working on new proposals and issues, every minute by default (`--every 5m` changes that, `--once` runs one round). Agents run on your computer and use your model servers, the same ones as `ehiko ai`. Their keys stay in your Ehiko folder, outside the project and its backups.
+
+If agents shouldn't be able to approve on their own, write the team's rules so that a change also needs an approval from a group of people. Votes on team rules and on revealing an author are not agent jobs, but an agent is a member, so it counts toward the majority needed to reveal an author.
 
 ## Git
 

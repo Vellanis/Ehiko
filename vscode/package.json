@@ -2,7 +2,7 @@
   "name": "ehiko",
   "displayName": "Ehiko",
   "description": "Code hosting and anonymous code review for teams, inside VS Code.",
-  "version": "0.15.2",
+  "version": "0.16.0",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -174,7 +174,7 @@
       },
       {
         "command": "ehiko.practice",
-        "title": "Make a practice project",
+        "title": "Practice with a team, then make a practice project",
         "category": "ehiko"
       },
       {

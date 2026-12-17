@@ -83,7 +83,7 @@ fn report(rep: &UpdateReport) {
 
 fn submitted(s: &Submitted, what: &str) {
     match s {
-        Submitted::Included(h) => println!("{what} — sealed in block #{h}"),
+        Submitted::Included(h) => println!("{what} — added to block #{h}"),
         Submitted::Queued => println!("{what} — {}", client::queued_note("handed to a teammate to send")),
     }
 }
@@ -436,9 +436,12 @@ fn cmd_audit(a: &Args) -> Result<()> {
         }
         "approve" => {
             let req = a.arg(1, "request id")?;
-            match client::audit_approve(&mut r, req)? {
-                Some(name) => println!("threshold reached — the entry was written by {name} (this result is visible to every member)"),
-                None => println!("your partial decryption is posted; more auditors must approve"),
+            let vote = client::reveal_vote(&mut r, req)?;
+            let (who, need) = if vote.majority { ("members", format!("a majority is {}", vote.needed)) } else { ("auditors", format!("{} are needed", vote.needed)) };
+            let agreed = if vote.result.is_some() { vote.agreed.max(vote.needed as usize) } else { vote.agreed };
+            match vote.result {
+                Some(name) => println!("{agreed} of {} {who} agreed — the entry was written by {name} (this result is visible to every member)", vote.total),
+                None => println!("your vote to reveal is posted: {agreed} of {} {who} agree so far, {need}, so more must approve", vote.total),
             }
         }
         other => bail!("unknown audit subcommand '{other}'"),

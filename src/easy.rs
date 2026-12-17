@@ -287,6 +287,9 @@ fn found(a: &Args, invite: &str, addr: &str, key: [u8; 32], relay: Option<String
     let mut r = Repo::open(&root, id)?;
     client::save_remote(&r, &Remote { server: addr.into(), relay, server_pub: key, candidate: None })?;
     client::update(&mut r)?;
+    if client::reveal_by_majority(&mut r).unwrap_or(false) {
+        println!("revealing who wrote an anonymous entry takes a majority vote of all members (change with  ehiko settings auditors)");
+    }
     if r.state.head.is_none() {
         let c = crate::ops::changes(&r)?;
         if c.added.is_empty() {
@@ -406,8 +409,8 @@ pub fn vote(a: &Args) -> Result<()> {
 const TEAM_SETTINGS: &[(&str, &str)] = &[
     ("who-decides", "who votes on team changes: admins, any group, or everyone"),
     ("votes-needed", "how many of them must agree"),
-    ("auditors", "who can reveal the author of an abusive entry, together"),
-    ("unmask-needs", "how many auditors must agree"),
+    ("auditors", "who can reveal the author of an abusive entry: majority (every member votes) or a list of names"),
+    ("unmask-needs", "how many must agree (with majority: more than half of all members)"),
     ("host", "which computer orders the team's messages (HOST:PORT/KEY)"),
     ("ordering", "host: the host orders blocks · validators: vote holders agree, host is the fallback"),
     ("backup-hosts", "computers that take over if the host stays offline (HOST:PORT/KEY,…  --after 10m)"),
@@ -419,7 +422,11 @@ pub fn settings(a: &Args) -> Result<()> {
     let Some(name) = a.pos.first().map(|s| s.as_str()) else {
         let (v, _) = client::update(&mut r)?;
         let rem = client::require_remote(&r)?;
-        let auditors = v.org.audit_round().map(|x| (x.accounts.join(", "), x.threshold)).unwrap_or(("(not set up)".into(), 0));
+        let auditors = if v.org.reveal_majority {
+            ("majority of all members".into(), crate::chain::OrgState::majority(v.org.members.len()))
+        } else {
+            v.org.audit_round().map(|x| (x.accounts.join(", "), x.threshold)).unwrap_or(("(not set up)".into(), 0))
+        };
         println!("team settings — changing one takes {} from {}", plural(v.org.admin_threshold as usize, "vote"), group_label(&v.org.gov_group()));
         let host = if v.org.host == rem.server_pub { rem.server.clone() } else { v.org.host_address.clone() };
         let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host}  (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }, if v.org.backup_hosts.is_empty() { "none".into() } else { format!("{} after {}", v.org.backup_hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), crate::chain::describe_wait(v.org.backup_after_secs)) }, if v.org.team_model.is_empty() { "none".into() } else { v.org.team_model.clone() }];
@@ -481,6 +488,7 @@ pub fn settings(a: &Args) -> Result<()> {
     let op = match name {
         "who-decides" => GovOp::SetGovernance { group: value.to_string() },
         "votes-needed" => GovOp::SetAdminThreshold { n: num()? },
+        "auditors" if matches!(value, "majority" | "everyone" | "all") => GovOp::SetRevealByMajority { on: true },
         "auditors" => {
             let accounts: Vec<String> = value.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
             let keep = v.org.audit_round().map(|x| x.threshold).unwrap_or(1).min(accounts.len() as u32).max(1);
@@ -506,6 +514,7 @@ pub fn settings(a: &Args) -> Result<()> {
             GovOp::SetBackupHosts { hosts, after_secs: after }
         }
         "ai-model" => GovOp::SetTeamModel { name: if value == "none" || value == "off" { String::new() } else { value.to_string() } },
+        "unmask-needs" if v.org.reveal_majority => bail!("revealing takes a majority vote of all members. To choose a number, name the auditors first:  ehiko settings auditors NAME,NAME"),
         "unmask-needs" => {
             let accounts = v.org.audit_round().map(|x| x.accounts.clone()).ok_or_else(|| err!("set auditors first"))?;
             GovOp::SetAuditors { accounts, threshold: num()? }
@@ -719,8 +728,8 @@ pub fn validators(_a: &Args) -> Result<()> {
     if let Ok(b) = client::load_block(&r, client::stored_height(&r)) {
         let how = match &b.cert {
             crate::chain::Cert::Commit { sigs, .. } => format!("agreed by validators ({} signed)", sigs.len()),
-            crate::chain::Cert::Fallback { sigs } => format!("sealed by the host as a fallback ({} asked for it)", plural(sigs.len(), "validator")),
-            crate::chain::Cert::None => "sealed by the host".into(),
+            crate::chain::Cert::Fallback { sigs } => format!("signed by the host as a fallback ({} asked for it)", plural(sigs.len(), "validator")),
+            crate::chain::Cert::None => "signed by the host".into(),
         };
         println!("latest block #{}: {how}", b.height);
     }

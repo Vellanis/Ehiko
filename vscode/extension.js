@@ -1349,7 +1349,13 @@ function activate(context) {
   cmd("ehiko.practice", async () => {
     const where = folderForNew();
     if (!where) return;
-    const out = await run(where, ["practice"]);
+    const out = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Playing a practice team on this computer: Ana, Ben and Cleo review your change…" }, () => run(where, ["practice"]));
+    const tour = out.out.split(/\nmade a practice project/)[0].trim();
+    if (tour && output) {
+      output.clear();
+      output.appendLine(tour);
+      output.show(true);
+    }
     const m = out.out.match(/practice project in (\S+)/);
     if (!m) return vscode.window.showErrorMessage(firstLine(out.out, "Couldn't make a practice project."));
     const dir = path.join(where, m[1]);

@@ -151,7 +151,7 @@ fn team_end_to_end() {
     c.check("the large file is recorded", o.to_lowercase().contains("big file") || o.contains("recorded"), &o);
     let before = dir_size(&e.path("srv/blocks"));
     let o = e.run("bob", "bob-proj", &["send", "--to", "big"]);
-    c.check("a large save goes out in one message", o.contains("sealed in block"), &o);
+    c.check("a large save goes out in one message", o.contains("added to block"), &o);
     let grew = dir_size(&e.path("srv/blocks")) - before;
     c.check("the host stores it compressed", grew < big.len() as u64 * 7 / 10, &format!("{grew} bytes for {} bytes of text", big.len()));
     e.run("carol", "carol-proj", &["update"]);
@@ -243,7 +243,7 @@ fn team_end_to_end() {
     let o = e.run("alice", "alice-proj", &["audit", "request", &entry, "--reason", "report #13"]);
     let req = first_hex8(&o);
     let o = e.run("alice", "alice-proj", &["audit", "approve", &req]);
-    c.check("one of two auditors can't unmask alone", o.contains("more auditors must approve"), &o);
+    c.check("one of two auditors can't unmask alone", o.contains("more must approve"), &o);
     let o = e.run("bob", "bob-proj", &["audit", "approve", &req]);
     c.check("two auditors together can", o.contains("written by carol"), &o);
 

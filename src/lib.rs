@@ -35,5 +35,7 @@ pub mod access;
 pub mod upgrade;
 pub mod api;
 pub mod issues;
+pub mod practice;
+pub mod agent;
 pub mod search;
 pub mod checks;

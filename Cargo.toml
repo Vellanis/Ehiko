@@ -1,6 +1,6 @@
 [package]
 name = "ehiko"
-version = "0.15.2"
+version = "0.16.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Code hosting your team runs, with anonymous reviews, issues and checks"

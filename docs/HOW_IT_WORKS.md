@@ -30,7 +30,7 @@ When a teammate's computer is online, your change goes to it first and it passes
 
 ### Anonymity can be lifted, but only openly
 
-Sometimes a team needs to know who did something, for example after a serious abuse. Each proof carries the author's identity in a form that only the team's auditors can open, and only when enough of them work together.
+Sometimes a team needs to know who did something, for example after a serious abuse. Each proof carries the author's identity in a form that only a majority of the team's members can open together. A team can name a smaller group of auditors instead, and then only enough of them together can open it.
 
 A request to reveal an author must name the entry and give a reason. Members can see the request, its reason and who approved it.
 ### Issues, line comments and checks
@@ -108,7 +108,7 @@ Approvals, comments, likes, issue updates, check results and anonymous submissio
 - An issue update is tagged with `issue/<nonce>`, where the nonce is fresh for each update.
 - A check result is tagged with `check/<version>/<name>`, which allows one result per member per check and version.
 
-Each proof also encrypts the signer's key to the auditors' threshold key, with a proof that it encrypted the right key. The auditor key is created by a dealer-free distributed key generation (joint Feldman). Revealing a signer needs k partial decryptions, each with a Chaum–Pedersen proof. Auditor key shares reach each auditor in a hybrid package: an Edwards25519 Diffie–Hellman secret and an ML-KEM-768 shared secret, hashed with BLAKE3 into one key, with XChaCha20-Poly1305.
+Each proof also encrypts the signer's key to the auditors' threshold key, with a proof that it encrypted the right key. With the majority rule, every member is an auditor and the threshold is more than half of the members. Each time someone joins or leaves, a new key round starts. It's ready once every member's computer has added its share, and until then new entries use the previous key. An entry can only be opened by a majority of the members of the round it was made in. The auditor key is created by a dealer-free distributed key generation (joint Feldman). Revealing a signer needs k partial decryptions, each with a Chaum–Pedersen proof. Auditor key shares reach each auditor in a hybrid package: an Edwards25519 Diffie–Hellman secret and an ML-KEM-768 shared secret, hashed with BLAKE3 into one key, with XChaCha20-Poly1305.
 
 Proofs grow by 64 bytes per member, which is comfortable up to a few hundred members.
 
