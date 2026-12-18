@@ -374,7 +374,7 @@ async function check(name, f) {
     assert.strictEqual(review._test.parse(uri("ehiko", "not json", "/a")), null);
   });
 
-  await check("projects made by new and old versions of Ehiko are both found", async () => {
+  await check("projects made by new and old versions of Ehiko are both found, and the newer program is used", async () => {
     const { _test: t } = require(path.join(ext, "extension"));
     const base = fs.mkdtempSync(path.join(require("os").tmpdir(), "ehiko-find-"));
     const make = (name, marker) => { fs.mkdirSync(path.join(base, name, ".ehiko"), { recursive: true }); if (marker) fs.writeFileSync(path.join(base, name, ".ehiko", marker), ""); return path.join(base, name); };
@@ -382,6 +382,12 @@ async function check(name, f) {
     assert.strictEqual(t.hasProject(make("old", "keyring")), true);
     assert.strictEqual(t.hasProject(make("empty", null)), false);
     assert.strictEqual(t.hasProject(path.join(base, "missing")), false);
+    assert.strictEqual(t.older([0, 1, 0], [0, 16, 2]), true);
+    assert.strictEqual(t.older([0, 16, 2], [0, 16, 2]), false);
+    assert.strictEqual(t.older([0, 17, 0], [0, 16, 9]), false);
+    assert.strictEqual(t.older(null, [0, 16, 2]), true);
+    assert.strictEqual(t.older([0, 16, 2], null), false);
+    assert.deepStrictEqual(t.versionOf("ehiko 0.16.2\n"), [0, 16, 2]);
     fs.rmSync(base, { recursive: true, force: true });
   });
 

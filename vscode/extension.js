@@ -22,14 +22,47 @@ function cfg(key) {
   return vscode.workspace.getConfiguration("ehiko").get(key);
 }
 
+let pathVersion = null;
+
+function versionOf(text) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(text || "");
+  return m ? m.slice(1).map(Number) : null;
+}
+
+function older(a, b) {
+  if (!a) return !!b;
+  if (!b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
 function exe() {
   const set = cfg("path");
   if (set && /[\\/]/.test(set)) return set;
   if (storageDir) {
     const own = dl.storedPath(storageDir);
-    if (fs.existsSync(own)) return own;
+    if (fs.existsSync(own)) {
+      let ownVersion = null;
+      try { ownVersion = versionOf(fs.readFileSync(path.join(path.dirname(own), "version"), "utf8")); } catch (e) {}
+      if (!older(ownVersion, pathVersion)) return own;
+    }
   }
   return set || "ehiko";
+}
+
+function learnPathVersion() {
+  return new Promise(resolve => {
+    const set = cfg("path");
+    const name = set && !/[\\/]/.test(set) ? set : "ehiko";
+    try {
+      cp.execFile(name, ["version"], { windowsHide: true, timeout: 10000 }, (err, stdout) => {
+        pathVersion = err ? null : versionOf(stdout);
+        resolve();
+      });
+    } catch (e) {
+      resolve();
+    }
+  });
 }
 
 const PALETTES = {
@@ -176,8 +209,18 @@ class Project {
   }
 
   async refresh(offline) {
-    const s = await json(this.root, offline ? ["api", "state", "--offline"] : ["api", "state"]);
-    if (!s) return;
+    let s = await json(this.root, offline ? ["api", "state", "--offline"] : ["api", "state"]);
+    if (!s && !offline) s = await json(this.root, ["api", "state", "--offline"]);
+    if (!s) {
+      const r = await run(this.root, ["api", "state", "--offline"]);
+      const why = r.missing ? "the ehiko program wasn't found" : firstLine(r.out.replace(/^ehiko:\s*/, ""), "it gave an answer the extension can't read");
+      if (this.warned !== why) {
+        this.warned = why;
+        vscode.window.showWarningMessage(`Ehiko couldn't read the project in ${this.name()}: ${why}. The extension runs ${exe()}.`, "Show details").then(x => x && output.show());
+      }
+      return;
+    }
+    this.warned = null;
     if (offline && s.team && this.state && this.state.team) s.team.online = this.state.team.online;
     this.prev = this.state;
     this.state = s;
@@ -1463,9 +1506,9 @@ function activate(context) {
   const iv = setInterval(() => (projects.length ? refreshAll() : discover()), every);
   context.subscriptions.push({ dispose: () => clearInterval(iv) });
 
-  checkInstalled().then(ok => { if (ok) discover(); });
+  learnPathVersion().then(() => checkInstalled()).then(ok => { if (ok) discover(); });
 }
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, _test: { graphHtml, firstLine, hasProject } };
+module.exports = { activate, deactivate, _test: { graphHtml, firstLine, hasProject, older, versionOf } };
