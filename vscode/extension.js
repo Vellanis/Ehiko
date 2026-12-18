@@ -353,7 +353,7 @@ async function discover() {
   for (const f of folders) {
     let dir = f.uri.fsPath;
     for (let i = 0; i < 6; i++) {
-      if (fs.existsSync(path.join(dir, ".ehiko", "keyring"))) {
+      if (hasProject(dir)) {
         if (!projects.some(p => p.root === dir)) projects.push(new Project(dir));
         break;
       }
@@ -365,7 +365,7 @@ async function discover() {
       for (const e of fs.readdirSync(f.uri.fsPath, { withFileTypes: true })) {
         if (!e.isDirectory() || e.name.startsWith(".")) continue;
         const d = path.join(f.uri.fsPath, e.name);
-        if (fs.existsSync(path.join(d, ".ehiko", "keyring")) && !projects.some(p => p.root === d)) projects.push(new Project(d));
+        if (hasProject(d) && !projects.some(p => p.root === d)) projects.push(new Project(d));
       }
     } catch (e) {}
   }
@@ -643,7 +643,7 @@ function ago(t) {
 }
 
 function hasProject(dir) {
-  return fs.existsSync(path.join(dir, ".ehiko", "keyring"));
+  return fs.existsSync(path.join(dir, ".ehiko", "format")) || fs.existsSync(path.join(dir, ".ehiko", "keyring"));
 }
 
 async function bringBack(b, into) {
@@ -1295,7 +1295,7 @@ function activate(context) {
   cmd("ehiko.startHere", async () => {
     const where = folderForNew();
     if (!where) return;
-    if (fs.existsSync(path.join(where, ".ehiko", "keyring"))) {
+    if (hasProject(where)) {
       await discover();
       vscode.commands.executeCommand("workbench.view.scm");
       return vscode.window.showInformationMessage("Loaded the ehiko project that is already in this folder.");
@@ -1452,7 +1452,7 @@ function activate(context) {
   watcher.onDidChange(soon);
   let found;
   watcher.onDidCreate(uri => {
-    if (/[\\/]\.ehiko[\\/]keyring$/.test(uri.fsPath)) { clearTimeout(found); found = setTimeout(() => discover(), 500); }
+    if (/[\\/]\.ehiko[\\/](format|keyring)$/.test(uri.fsPath)) { clearTimeout(found); found = setTimeout(() => discover(), 500); }
     soon(uri);
   });
   watcher.onDidDelete(soon);
@@ -1468,4 +1468,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, _test: { graphHtml, firstLine } };
+module.exports = { activate, deactivate, _test: { graphHtml, firstLine, hasProject } };

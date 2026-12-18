@@ -23,7 +23,8 @@ const fakeVscode = {
   commands: { executeCommand: async (...a) => { calls.commands.push(a); } },
   env: { clipboard: { writeText: async () => {} } },
   ProgressLocation: { Notification: 15 },
-  Uri: { file: f => ({ fsPath: f }) }
+  Uri: { file: f => ({ fsPath: f }) },
+  TreeItem: class {}
 };
 const load = Module._load;
 Module._load = function (req, ...rest) {
@@ -371,6 +372,17 @@ async function check(name, f) {
     assert.strictEqual(review._test.parse(uri("ehiko", JSON.stringify({ root: "/p", ref: "-" }), "/a")), null);
     assert.strictEqual(review._test.parse(uri("file", "", "/p/a")), null);
     assert.strictEqual(review._test.parse(uri("ehiko", "not json", "/a")), null);
+  });
+
+  await check("projects made by new and old versions of Ehiko are both found", async () => {
+    const { _test: t } = require(path.join(ext, "extension"));
+    const base = fs.mkdtempSync(path.join(require("os").tmpdir(), "ehiko-find-"));
+    const make = (name, marker) => { fs.mkdirSync(path.join(base, name, ".ehiko"), { recursive: true }); if (marker) fs.writeFileSync(path.join(base, name, ".ehiko", marker), ""); return path.join(base, name); };
+    assert.strictEqual(t.hasProject(make("new", "format")), true);
+    assert.strictEqual(t.hasProject(make("old", "keyring")), true);
+    assert.strictEqual(t.hasProject(make("empty", null)), false);
+    assert.strictEqual(t.hasProject(path.join(base, "missing")), false);
+    fs.rmSync(base, { recursive: true, force: true });
   });
 
   await check("every command in package.json is registered, and the reverse", async () => {
