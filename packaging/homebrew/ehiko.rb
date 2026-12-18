@@ -1,27 +1,27 @@
 class Ehiko < Formula
   desc "Code hosting your team runs, with anonymous reviews, issues and checks"
   homepage "https://github.com/Vellanis/Ehiko"
-  version "0.16.2"
+  version "0.16.4"
   license "AGPL-3.0-only"
 
   on_macos do
     on_arm do
-      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.2/ehiko-macos-aarch64"
+      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.4/ehiko-macos-aarch64"
       sha256 "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
     end
     on_intel do
-      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.2/ehiko-macos-x86_64"
+      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.4/ehiko-macos-x86_64"
       sha256 "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.2/ehiko-linux-x86_64"
+      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.4/ehiko-linux-x86_64"
       sha256 "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
     end
     on_arm do
-      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.2/ehiko-linux-aarch64"
+      url "https://github.com/Vellanis/Ehiko/releases/download/v0.16.4/ehiko-linux-aarch64"
       sha256 "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
     end
   end

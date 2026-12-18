@@ -67,6 +67,17 @@ jobs:
           git init -q --object-format=sha256 .
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          ext=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' vscode/package.json | head -1)
+          if [ "$want" != "$have" ] || [ "$want" != "$ext" ]; then
+            echo "The tag says $want, but Cargo.toml says $have and vscode/package.json says $ext. Make all three the same, then tag again."
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
