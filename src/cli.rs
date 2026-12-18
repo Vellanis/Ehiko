@@ -77,7 +77,7 @@ Everyday
   share                      send your work to the team for review
   sync                       get the team's latest
   conflicts / keep mine|theirs|both     see overlapping changes side by side / pick one
-  ask \"question\"             suggests the command for what you want (never runs it)
+  ask \"question\"             suggests the command for what you want (doesn't run it)
   practice [--alone]         watch a practice team review your change anonymously, then get a sample project
   agent add|allow|run|list   team members that an AI model runs: review, approve, run checks, fix issues
 
@@ -89,7 +89,7 @@ Start and join
 
 Save your work
   changes                    what you changed
-  compare                    the exact lines that changed
+  compare [N]                the exact lines that changed (N: what proposal N changes on main)
   record \"message\"           save a snapshot without sharing (--amend replaces the last one)
   history                    past snapshots
   show [VERSION] FILE        a file as it was in a version
@@ -130,7 +130,7 @@ Issues (anonymous unless you add --name)
   issue label N a,b / unlabel N a / assign N NAME / unassign N NAME / link N PROPOSAL / edit N \"title\"
 
 Agreeing without a single host
-  delegate NAME | me         give your vote to someone (privately) or keep it
+  delegate NAME | me         give your vote to someone anonymously, or keep it
   validators                 who holds how many votes
   validate                   run a validator so your votes help agree on blocks
   settings ordering validators   let vote holders agree on every block (host becomes the fallback)
@@ -142,7 +142,7 @@ Moving the team
 
 Git
   import-git [PATH]          bring a git repository's history in (start does it automatically)
-  export-git DIR             write a plain git copy (authors and times are hidden)
+  export-git DIR             write a plain git copy (leaves out authors and times)
   git names work too: init, status, diff, commit, log, checkout, merge, rebase,
   cherry-pick, revert, clone, pull, push, fetch
 
@@ -154,6 +154,7 @@ Security and upkeep
   journal [--verify|--export FILE]   signed, tamper-evident record of actions on this computer
   recovery-code [--file F|--saved|--password]   your 26 recovery words, a printable copy, confirm they're stored, or say you use a recovery password
   upgrade [--check]          install the newest ehiko (signature-checked)
+  uninstall [--keep-data]    remove Ehiko from this computer (keeps projects and the VS Code extension)
   sbom [--out FILE]          software bill of materials (CycloneDX)
   version                    which ehiko this is
 
@@ -170,7 +171,7 @@ More
   ai review [N]              several models review a proposal or your unsaved changes  [--models a,b] [--comment]
   ai models | add | use      connect Ollama, LM Studio, llama.cpp, vLLM or a teammate's shared model
   ai allow | deny WHAT       what the assistant may do here: read, edit, run CMD, propose
-  ai share                   lend your model to your team; only members can use it, anonymously
+  ai share                   lend your model to your team; only members can use it
   assist title | explain | check      local AI: a save message, your changes in plain words, mistakes before saving
   assist prompt TEXT [--file PATH] [--changes] | pull MODEL | file PATH | summarize VERSION [BASE] | catchup [N] | resolve FILE | paraphrase TEXT | status | model NAME
   watch [--every SECONDS]    keep this project in sync until you stop it
@@ -259,6 +260,7 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "ideas" => crate::guide::ideas(&a)?,
         "practice" => crate::practice::practice(&a)?,
         "agent" => crate::agent::cmd(&a)?,
+        "uninstall" => crate::uninstall::uninstall(&a)?,
         "peers" => crate::guide::peers(&a)?,
         "invite" => crate::guide::invite(&a)?,
         "conflicts" => crate::guide::conflicts(&a)?,
@@ -281,8 +283,17 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "start" => cmd_start(&a)?,
         "changes" => cmd_changes()?,
         "compare" => {
-            let r = open_repo()?;
-            print!("{}", ops::compare(&r, a.pos.first().map(|s| s.as_str()), a.pos.get(1).map(|s| s.as_str()))?);
+            let mut r = open_repo()?;
+            let one = a.pos.first().filter(|s| a.pos.len() == 1 && !s.is_empty() && s.len() <= 4 && s.chars().all(|c| c.is_ascii_digit()));
+            if let Some(n) = one.and_then(|s| s.parse::<usize>().ok()) {
+                let (v, _) = crate::client::update(&mut r)?;
+                let p = v.pending.get(n.wrapping_sub(1)).ok_or_else(|| err!("there's no proposal #{n} — see `ehiko review`"))?;
+                let base = v.main.map(|m| vshort(&m));
+                println!("proposal #{n} compared with the team's main:");
+                print!("{}", ops::compare(&r, base.as_deref(), Some(&vshort(&p.version)))?);
+            } else {
+                print!("{}", ops::compare(&r, a.pos.first().map(|s| s.as_str()), a.pos.get(1).map(|s| s.as_str()))?);
+            }
         }
         "record" => cmd_record(&a)?,
         "history" => cmd_history(&a)?,
@@ -324,7 +335,11 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "discard" => {
             let mut r = open_repo()?;
             let n = ops::discard(&mut r, &a.pos)?;
-            println!("discarded {n} file change{} (undo brings them back)", if n == 1 { "" } else { "s" });
+            if n == 0 {
+                println!("nothing to discard");
+            } else {
+                println!("discarded {n} file change{} (undo brings {} back)", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" });
+            }
         }
         "undo" => cmd_undo(&a)?,
         "bench" => crate::bench::run()?,
@@ -380,7 +395,7 @@ fn cmd_start(a: &Args) -> Result<()> {
         let acct = a.get("--account").unwrap_or("local");
         let id = Identity::generate(acct);
         identity::save(&id)?;
-        println!("created a local identity '{acct}' (register it on a server later to collaborate)");
+        println!("created your identity on this computer");
         id
     };
     let mut r = Repo::create(&dir, id)?;
@@ -404,7 +419,7 @@ fn cmd_changes() -> Result<()> {
     let c = ops::changes(&r)?;
     println!("on {}{}", r.state.current, r.state.head.map(|h| format!(" at {}", vshort(&h))).unwrap_or_else(|| " (nothing recorded yet)".into()));
     if let Some((_, label)) = &r.state.merging {
-        println!("combining {label} — resolve conflicts, then `ehiko record -m ...` (or `ehiko combine --abort`)");
+        println!("combining {label} — pick a side with  ehiko keep mine|theirs|both  or edit the files, then  ehiko save \"combine\"  (or  ehiko combine --abort)");
     }
     if r.state.moving.is_some() {
         println!("move in progress — resolve conflicts, then `ehiko move --continue` (or `--abort`)");
@@ -549,7 +564,7 @@ fn report_delta(r: std::result::Result<crate::store::Id, Vec<String>>, verb: &st
             for x in c {
                 println!("  {x}");
             }
-            println!("fix the files, then `ehiko record -m \"...\"`");
+            println!("see both sides with  ehiko conflicts, pick one with  ehiko keep mine|theirs|both  or edit the files, then  ehiko save \"what you did\"");
         }
     }
 }

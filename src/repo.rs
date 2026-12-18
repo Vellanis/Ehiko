@@ -285,7 +285,7 @@ pub fn find_root(start: &Path) -> Result<PathBuf> {
             return Ok(p);
         }
         if !p.pop() {
-            bail!("not inside a ehiko project (run `ehiko start`)");
+            bail!("not inside an Ehiko project");
         }
     }
 }
@@ -386,6 +386,27 @@ fn check_format(dot: &Path) -> Result<()> {
         Ok(b) if b == FORMAT_TEXT => Ok(()),
         Ok(_) => bail!("this project was made by a newer ehiko; run `ehiko upgrade`"),
         Err(_) => bail!("this project was made by ehiko 0.14 or older, which encrypted its files. Open it with 0.14, run `ehiko export-git`, then run `ehiko import-git` with this version"),
+    }
+}
+
+fn read_settled(abs: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut last = None;
+    for i in 0..5u32 {
+        match fs::read(abs) {
+            Ok(d) => return Ok(Some(d)),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied) => {
+                if !abs.exists() {
+                    return Ok(None);
+                }
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(20u64 << i));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    match last {
+        Some(e) => Err(e),
+        None => Ok(None),
     }
 }
 
@@ -576,11 +597,18 @@ impl Repo {
         self.write_local("stat", &e.finish())
     }
 
-    fn walk(&self, ign: &Ignore) -> Result<Vec<(String, PathBuf, fs::Metadata)>> {
+    fn walk(&self, ign: &Ignore, skipped: &std::sync::Mutex<Vec<String>>) -> Result<Vec<(String, PathBuf, fs::Metadata)>> {
         let mut out = Vec::new();
         let mut stack = vec![(String::new(), self.root.clone())];
         while let Some((rel, dir)) = stack.pop() {
-            let mut entries: Vec<_> = fs::read_dir(&dir)?.collect::<std::io::Result<_>>()?;
+            let mut entries: Vec<_> = match fs::read_dir(&dir) {
+                Ok(list) => list.flatten().collect(),
+                Err(e) if !rel.is_empty() && (e.kind() == std::io::ErrorKind::NotFound || !dir.exists()) => {
+                    skipped.lock().unwrap().push(format!("{rel}/"));
+                    continue;
+                }
+                Err(e) => return Err(err!("can't read the folder {}: {e}", crate::util::display_path(&dir))),
+            };
             entries.sort_by_key(|e| e.file_name());
             for e in entries {
                 let name = e.file_name().to_string_lossy().to_string();
@@ -588,14 +616,16 @@ impl Repo {
                     continue;
                 }
                 let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
-                let ft = e.file_type()?;
+                let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() {
                     if !ign.ignored(&r, true) {
                         stack.push((r, e.path()));
                     }
-                } else if ft.is_file() {
-                    if !ign.ignored(&r, false) {
-                        out.push((r, e.path(), e.metadata()?));
+                } else if ft.is_file() && !ign.ignored(&r, false) {
+                    match e.metadata() {
+                        Ok(m) => out.push((r, e.path(), m)),
+                        Err(x) if x.kind() == std::io::ErrorKind::NotFound || !e.path().exists() => skipped.lock().unwrap().push(r),
+                        Err(x) => return Err(err!("can't read {r}: {x}")),
                     }
                 }
             }
@@ -606,7 +636,8 @@ impl Repo {
     pub fn snapshot(&self) -> Result<(Id, Flat)> {
         let _wait = crate::util::spin("reading your files");
         let ign = Ignore::load(&self.root);
-        let files = self.walk(&ign)?;
+        let skipped = std::sync::Mutex::new(Vec::new());
+        let files = self.walk(&ign, &skipped)?;
         let cache = self.load_stat();
         let head_modes = if cfg!(unix) { None } else { Some(self.head_flat()?) };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
@@ -632,13 +663,20 @@ impl Repo {
         let results: Vec<Result<Vec<(String, Stat, Id)>>> = std::thread::scope(|sc| {
             let handles: Vec<_> = (0..threads)
                 .map(|_| {
-                    let (todo, next) = (&todo, &next);
+                    let (todo, next, skipped) = (&todo, &next, &skipped);
                     sc.spawn(move || {
                         let mut v = Vec::new();
                         loop {
                             let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let Some((rel, abs, st)) = todo.get(k) else { break };
-                            let data = fs::read(abs)?;
+                            let data = match read_settled(abs) {
+                                Ok(Some(d)) => d,
+                                Ok(None) => {
+                                    skipped.lock().unwrap().push(rel.clone());
+                                    continue;
+                                }
+                                Err(x) => return Err(err!("can't read {rel}: {x}")),
+                            };
                             v.push((rel.clone(), *st, self.store.put_file(&data, st.mode)?));
                         }
                         Ok(v)
@@ -653,6 +691,12 @@ impl Repo {
                 new_cache.insert(p.clone(), (*s, *id));
             }
             let _ = mode;
+        }
+        let skipped = skipped.into_inner().unwrap_or_default();
+        if let Some(first) = skipped.first() {
+            let more = skipped.len() - 1;
+            let rest = if more == 0 { String::new() } else { format!(" and {more} more") };
+            eprintln!("note: skipped {first}{rest}, {} while Ehiko was reading {}", if more == 0 { "which disappeared" } else { "which all disappeared" }, if more == 0 { "it" } else { "them" });
         }
         for r in results {
             for (rel, st, id) in r? {

@@ -42,6 +42,6 @@ fn going_back_and_leaving_files_out() {
     let o = e.run_env("me", "u/docs", &["start"], &[("EHIKO_HOME", &home)]);
     c.check("a project inside the home folder starts", e.exists("u/docs/.ehiko/format"), &o);
     let o = e.run_env("me", "u/other", &["changes"], &[("EHIKO_HOME", &home)]);
-    c.check("a plain folder next to it isn't treated as a project", o.contains("not inside a ehiko project"), &o);
+    c.check("a plain folder next to it isn't treated as a project", o.contains("not inside an Ehiko project"), &o);
     c.finish();
 }

@@ -113,7 +113,7 @@ ehiko resolve c:1a2b3c4d
 
 ### Checks
 
-A team can list its tests in a file called `ehiko.checks` on main, one per line, such as `tests: cargo test`. `ehiko check 1` runs them on proposal 1 in a temporary folder and posts the result without your name. `ehiko review` then shows how many members saw each check pass or fail.
+A team can list its tests in a file called `ehiko.checks` on main, one per line, such as `tests: cargo test`. `ehiko check 1` runs them on proposal 1 in a temporary folder and posts the result anonymously. `ehiko review` then shows how many members saw each check pass or fail.
 
 Checks run the proposal's code on your computer, so Ehiko asks first. Only run them on code from people you trust.
 

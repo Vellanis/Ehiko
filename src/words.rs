@@ -205,7 +205,7 @@ pub fn decode_words(text: &str) -> Result<Decoded> {
     let hex: String = text.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     let letters = text.chars().any(|c| c.is_ascii_alphabetic() && !c.is_ascii_hexdigit());
     if !letters && hex.len() == 64 {
-        return Ok(Decoded { seed: unhex32(&hex.to_lowercase()).ok_or_else(|| err!("that recovery code isn't valid"))?, old: false });
+        return Ok(Decoded { seed: unhex32(&hex.to_lowercase()).ok_or_else(|| err!("those recovery words aren't valid"))?, old: false });
     }
     let list = all();
     let given: Vec<String> = text

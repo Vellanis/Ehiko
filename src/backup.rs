@@ -32,7 +32,7 @@ fn enabled() -> bool {
     !matches!(std::env::var("EHIKO_BACKUP").as_deref(), Ok("off") | Ok("0") | Ok("no"))
 }
 
-fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     crate::config::get("backup-folder").filter(|f| f != "off" && !f.is_empty()).map(|f| PathBuf::from(f).join("ehiko-backups"))
 }
 
@@ -226,7 +226,11 @@ fn copy_file(src: &Path, dst: &Path) -> Result<()> {
 
 pub fn sync(src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst)?;
-    let mut entries: Vec<fs::DirEntry> = fs::read_dir(src)?.collect::<std::io::Result<_>>()?;
+    let mut entries: Vec<fs::DirEntry> = match fs::read_dir(src) {
+        Ok(list) => list.flatten().collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
     entries.sort_by_key(|e| (e.file_type().map(|t| t.is_dir()).unwrap_or(false), e.file_name()));
     let mut keep = std::collections::HashSet::new();
     for e in entries {
@@ -235,7 +239,7 @@ pub fn sync(src: &Path, dst: &Path) -> Result<()> {
             continue;
         }
         keep.insert(name.clone());
-        let ft = e.file_type()?;
+        let Ok(ft) = e.file_type() else { continue };
         let to = dst.join(&name);
         if ft.is_dir() {
             if to.is_file() {
@@ -246,7 +250,7 @@ pub fn sync(src: &Path, dst: &Path) -> Result<()> {
             if to.is_dir() {
                 fs::remove_dir_all(&to)?;
             }
-            let meta = e.metadata()?;
+            let Ok(meta) = e.metadata() else { continue };
             if newer(&meta, &to) {
                 match copy_file(&e.path(), &to) {
                     Ok(()) => {}

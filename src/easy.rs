@@ -121,7 +121,19 @@ fn account_name(a: &Args, existing: Option<&Identity>) -> Result<String> {
     if let Ok(n) = std::env::var("EHIKO_ACCOUNT") {
         return Ok(n);
     }
-    ask("your name on the team (letters, digits, - _ .): ")
+    if !crate::guide::interactive() {
+        bail!("Ehiko needs your name on the team. Run this in a terminal, or add  --account NAME");
+    }
+    let guess: String = ["USER", "USERNAME"].iter().filter_map(|v| std::env::var(v).ok()).next().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    if guess.is_empty() {
+        return ask("your name on the team (letters, digits, - _ .): ");
+    }
+    eprint!("your name on the team (letters, digits, - _ .) [{guess}]: ");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    let v = line.trim();
+    Ok(if v.is_empty() { guess } else { v.to_string() })
 }
 
 fn show_recovery(id: &Identity) {
@@ -139,7 +151,7 @@ fn show_recovery(id: &Identity) {
         }
         println!("when it's stored safely, run  ehiko recovery-code --saved  to stop the reminders");
     } else {
-        println!("recovery code not shown because output is going to a file or another program — run `ehiko recovery-code` in a terminal to see it");
+        println!("recovery words not shown because output is going to a file or another program — run `ehiko recovery-code` in a terminal to see them");
     }
 }
 
@@ -434,7 +446,7 @@ pub fn settings(a: &Args) -> Result<()> {
             println!("  {k:<14} {val:<28} {help}");
         }
         println!("\nyour settings (this computer only)");
-        println!("  {:<14} {:<28} {}", "relay", rem.relay.clone().unwrap_or_else(|| "off".into()), "hides your network address from the host");
+        println!("  {:<14} {:<28} {}", "relay", rem.relay.clone().unwrap_or_else(|| "off".into()), "connect to the host through this relay");
         println!("  {:<14} {:<28} {}", "model", crate::ai::models::pick(None, Some(&v.org.team_model)).label(), "the AI model you use (change with  ehiko ai use NAME)");
         let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).unwrap_or_default();
         let vote = match client::where_is_my_vote(&r, &v) {
@@ -443,7 +455,7 @@ pub fn settings(a: &Args) -> Result<()> {
             None => "not confirmed yet".to_string(),
         };
         println!("  {:<14} {:<28} {}", "vote", vote, "change with  ehiko delegate NAME  or  ehiko delegate me");
-        println!("  {:<14} {:<28} {}", "login", "password or file", "set a password on a host with  ehiko password, or just keep the identity file and recovery code");
+        println!("  {:<14} {:<28} {}", "login", "password or file", "set a password on a host with  ehiko password, or keep your recovery password or recovery words");
         println!("\nchange one with:  ehiko settings NAME VALUE");
         return Ok(());
     };
@@ -690,11 +702,11 @@ pub fn delegate(a: &Args) -> Result<()> {
         let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).unwrap_or_default();
         match client::where_is_my_vote(&r, &v) {
             Some(t) if t == me => println!("you keep your own vote"),
-            Some(t) => println!("your vote is delegated to {t} (only you know this)"),
+            Some(t) => println!("your vote is delegated to {t}"),
             None => println!("your vote hasn't been confirmed for this period yet — `ehiko update` does it"),
         }
         let w = v.org.weights();
-        println!("you currently hold {} (yours plus any delegated to you; nobody can see who delegated)", plural(w.get(&me).copied().unwrap_or(0) as usize, "vote"));
+        println!("you currently hold {} (yours plus any delegated to you)", plural(w.get(&me).copied().unwrap_or(0) as usize, "vote"));
         println!("change it:  ehiko delegate NAME   take it back:  ehiko delegate me");
         return Ok(());
     };
@@ -705,7 +717,7 @@ pub fn delegate(a: &Args) -> Result<()> {
     if to == me {
         println!("you keep your vote — it counts while you run  ehiko validate");
     } else {
-        println!("your vote now goes to {to}; nobody can see that it came from you, only that {to} holds one more");
+        println!("your vote now goes to {to}, so {to} holds one more");
     }
     Ok(())
 }
@@ -734,7 +746,7 @@ pub fn validators(_a: &Args) -> Result<()> {
         println!("latest block #{}: {how}", b.height);
     }
     let online: u64 = w.iter().filter(|(a, _)| v.org.validators.contains_key(*a)).map(|(_, n)| n).sum();
-    println!("\n{total} votes in all; blocks need more than {} — members with a validator hold {online}", total * 2 / 3);
+    println!("\n{} in all; a block needs at least {} — members with a validator hold {online}", plural(total as usize, "vote"), total * 2 / 3 + 1);
     if let Some((big, n)) = w.iter().max_by_key(|(_, n)| **n) {
         if *n * 3 >= total && w.len() > 1 {
             println!("note: {big} holds a third or more of the votes; if they go offline the team can't even fall back to the host");

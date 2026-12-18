@@ -48,7 +48,7 @@ pub fn load_remote(r: &Repo) -> Result<Option<Remote>> {
 }
 
 pub fn require_remote(r: &Repo) -> Result<Remote> {
-    let rem = load_remote(r)?.ok_or_else(|| err!("this project isn't connected to a server (`ehiko connect SERVER`)"))?;
+    let rem = load_remote(r)?.ok_or_else(|| err!("this project isn't part of a team yet"))?;
     *FALLBACK.lock().unwrap() = load_peers(r);
     Ok(rem)
 }
@@ -59,7 +59,7 @@ thread_local! {
     static HANDED_OVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub const HANDED_OVER_MSG: &str = "the team's host can't be reached right now — your change was passed to teammates' computers and goes in as soon as the host (or enough vote holders) is back; `ehiko sync` shows when";
+pub const HANDED_OVER_MSG: &str = "the team's host can't be reached right now — your change was passed to teammates' computers and should go in once the host (or enough vote holders) is back; `ehiko sync` shows when";
 pub const PASSED_ON_MSG: &str = "your change went to a teammate's computer, which passes it on so the host doesn't see your address; `ehiko sync` shows when it arrives";
 static HAND_MSG: std::sync::Mutex<&'static str> = std::sync::Mutex::new(HANDED_OVER_MSG);
 
@@ -1892,7 +1892,7 @@ pub fn my_audit_share(r: &Repo, round: u64) -> Result<(u32, Scalar)> {
                 continue;
             }
             let Some(rr) = org.round(round) else { continue };
-            let my_idx = rr.index_of(org.account_of(&r.id.public()).unwrap_or("")).ok_or_else(|| err!("you're not an auditor in round {round}"))?;
+            let my_idx = rr.index_of(org.account_of(&r.id.public()).unwrap_or("")).ok_or_else(|| err!("you can't vote to reveal this entry: only the members or auditors of the time it was written can"))?;
             idx = Some(my_idx);
             let Some((_, sealed)) = sh.iter().find(|(i, _)| *i == my_idx) else { continue };
             let sb = seal::open_any(&r.id.secret(), &r.id.kem_secret(), &dkg_aad(round, my_idx), sealed)?;
@@ -2201,7 +2201,7 @@ pub fn reveal_vote(r: &mut Repo, request: &str) -> Result<RevealVote> {
         agreed: now.map(|x| x.approvals.len()).unwrap_or(0),
         needed,
         total: v2.org.round(t.audit_round).map(|x| x.accounts.len()).unwrap_or(0),
-        majority: v2.org.round(t.audit_round).is_some_and(|x| x.accounts.len() > 1 && x.threshold == crate::chain::OrgState::majority(x.accounts.len()) && v2.org.reveal_majority),
+        majority: v2.org.round(t.audit_round).is_some_and(|x| x.threshold == crate::chain::OrgState::majority(x.accounts.len()) && v2.org.reveal_majority),
     })
 }
 

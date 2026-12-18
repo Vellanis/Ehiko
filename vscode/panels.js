@@ -255,7 +255,7 @@ async function openOrg(project) {
       const team = await d.json(p.root, ["api", "team"]);
       const all = (team ? team.groups.map(g => g.name) : []).filter(g => g !== "everyone");
       const extra = "$(add) A new group…";
-      const picks = await vscode.window.showQuickPick([...all.map(g => ({ label: g, picked: m.current.includes(g) })), { label: extra }], { canPickMany: true, placeHolder: `Groups for ${m.who} (everyone is always included). This is a team change that needs votes.` });
+      const picks = await vscode.window.showQuickPick([...all.map(g => ({ label: g, picked: m.current.includes(g) })), { label: extra }], { canPickMany: true, placeHolder: `Groups for ${m.who} (everyone is included). This is a team change that needs votes.` });
       if (!picks) return;
       let names = picks.map(x => x.label).filter(x => x !== extra);
       if (picks.some(x => x.label === extra)) {
@@ -274,7 +274,7 @@ async function openOrg(project) {
     e.refresh();
   }, async proj => {
     const t = await d.json(proj.root, ["api", "team"]);
-    if (!t) return { error: "Couldn't load the team — is the host reachable? Your work is safe on this computer." };
+    if (!t) return { error: "Couldn't load the team — is the host reachable? Your work stays on this computer." };
     return { team: t, online: t.online };
   });
 }

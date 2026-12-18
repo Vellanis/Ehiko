@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 const SOLO: &[&str] = &[
-    "help", "version", "sbom", "bench", "ask", "practice", "agent", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
+    "help", "version", "sbom", "bench", "ask", "practice", "agent", "uninstall", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
     "branch", "switch", "checkout", "idea", "ideas", "combine", "merge", "conflicts", "keep", "move", "rebase", "copy-change", "cherry-pick", "reverse", "revert", "restore",
     "discard", "undo", "ignore", "backups", "bring-back", "journal", "config", "export-git", "import-git", "recovery-code", "setup", "protect", "unlock", "lock", "release", "release keygen",
     "release sign", "upgrade", "api", "api state", "api history", "api changes", "api file-history", "api diff", "assist", "assist title", "assist explain", "assist check",
@@ -110,6 +110,8 @@ fn every_solo_command_works() {
     t.ok("ask", "answers a how-to question", &o, &["undo"]);
     let o = e.run("al", ".", &["agent"]);
     t.ok("agent", "explains agents and their jobs (the full scenario is in tests/agents.rs)", &o, &["team members that an AI model runs", "review", "approve", "check", "fix"]);
+    let o = e.run_input("al", ".", &["uninstall"], &[("EHIKO_INTERACTIVE", "1")], "no\n");
+    t.ok("uninstall", "lists what it would remove and stops when you don't confirm (the full scenario is in tests/uninstall.rs)", &o, &["This removes Ehiko", "nothing was removed"]);
     let o = e.run("al", ".", &["practice"]);
     t.ok("practice", "shows a practice team reviewing anonymously, then makes a practice project", &o, &["anon #1", "approved anonymously", "written by cleo", "made a practice project"]);
     t.c.check("the practice team leaves no host or files behind", !o.contains("ehiko host --stop") && !e.run("al", "ehiko-practice", &["status"]).contains("background host"), &o);
@@ -423,6 +425,10 @@ fn every_team_command_works() {
     t.ok("propose", "asks the team for review", &o, &["ehiko approve 1"]);
     let o = e.run("ann", "team", &["review"]);
     t.ok("review", "lists proposals by number", &o, &["#1", "Ben says hi"]);
+    let o = e.run("ann", "team", &["compare", "1"]);
+    t.c.check("compare N shows what a proposal changes on main", o.contains("proposal #1 compared with the team's main") && o.contains("+from ben"), &o);
+    let o = e.run("ann", "team", &["compare", "9"]);
+    t.c.check("compare with a missing proposal number says so", o.contains("there's no proposal #9"), &o);
     let o = e.run("ann", "team", &["api", "proposal", "1"]);
     t.ok("api proposal", "describes a proposal as JSON", &o, &["Ben says hi"]);
     let o = e.run("ann", "team", &["comment", "1", "Looks good"]);
@@ -566,7 +572,8 @@ fn every_team_command_works() {
     t.ok("validate", "runs a validator", &o, &["ann"]);
     t.ok("validators", "lists validators", &o, &["ann"]);
     let o = e.run("ben", "ben-proj", &["delegate", "ann"]);
-    t.ok("delegate", "hands your vote to someone", &o, &["ann holds one more"]);
+    let o = format!("{o}{}", e.run("ben", "ben-proj", &["delegate"]));
+    t.ok("delegate", "hands your vote to someone", &o, &["your vote now goes to ann", "your vote is delegated to ann"]);
     let o = e.run("ben", "ben-proj", &["delegate", "me"]);
     t.c.check("delegate — takes it back", o.contains("you keep your vote"), &o);
     e.kill(val);

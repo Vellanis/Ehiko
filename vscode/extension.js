@@ -331,7 +331,7 @@ function updateStatus() {
   }
   const t = s.team;
   statusItems.sync.text = t ? (t.online ? "$(sync)" : "$(debug-disconnect)") : "$(lock)";
-  statusItems.sync.tooltip = t ? (t.online ? `Team host ${t.host} — click to sync` : "Team host is offline. Your work is safe on this computer.") : "Only on this computer. Click to invite teammates.";
+  statusItems.sync.tooltip = t ? (t.online ? `Team host ${t.host} — click to sync` : "Team host is offline. Your work stays on this computer.") : "Only on this computer. Click to invite teammates.";
   statusItems.sync.command = t ? "ehiko.sync" : "ehiko.invite";
   statusItems.sync.show();
   const reviews = t ? t.proposals.length : 0;
@@ -467,7 +467,7 @@ async function reviewsChildren(e) {
       return new Item(`#${x.n} ${x.title}`, {
         collapsible: vscode.TreeItemCollapsibleState.Collapsed,
         description: st.text + (extra ? ` · ${extra}` : ""),
-        tooltip: new vscode.MarkdownString(`**#${x.n} ${x.title}**\n\n${st.text}\n\nversion \`${x.version}\` · change \`${x.change}\`\n\n_Approvals, likes and comments never show who made them._`),
+        tooltip: new vscode.MarkdownString(`**#${x.n} ${x.title}**\n\n${st.text}\n\nversion \`${x.version}\` · change \`${x.change}\`\n\n_Approvals, likes and comments are anonymous._`),
         icon: st.icon,
         contextValue: "proposal",
         props: { project: p, proposal: x }
@@ -564,7 +564,7 @@ async function teamChildren(e) {
   const t = p.state.team;
   if (!e) {
     if (!t) return [new Item("Only on this computer", { icon: "lock", description: "invite teammates to work together" }), new Item("Invite a teammate…", { icon: "person-add", command: { command: "ehiko.invite", title: "Invite" } })];
-    const out = [new Item(t.online ? "Team host online" : "Team host offline", { icon: new vscode.ThemeIcon(t.online ? "pass-filled" : "error", new vscode.ThemeColor(t.online ? "testing.iconPassed" : "testing.iconFailed")), description: t.host, tooltip: t.online ? "Click to sync now" : "Your work is safe on this computer; it will sync when the host is back.", command: { command: "ehiko.sync", title: "Sync" } })];
+    const out = [new Item(t.online ? "Team host online" : "Team host offline", { icon: new vscode.ThemeIcon(t.online ? "pass-filled" : "error", new vscode.ThemeColor(t.online ? "testing.iconPassed" : "testing.iconFailed")), description: t.host, tooltip: t.online ? "Click to sync now" : "Your work stays on this computer. Sync again when the host is back.", command: { command: "ehiko.sync", title: "Sync" } })];
     if (t.waiting.length) out.push(new Item("Waiting to join", { collapsible: vscode.TreeItemCollapsibleState.Expanded, icon: "person-add", description: String(t.waiting.length), props: { group: "waiting" } }));
     if (t.votes.length) out.push(new Item("Team changes waiting for votes", { collapsible: vscode.TreeItemCollapsibleState.Expanded, icon: "law", description: String(t.votes.length), props: { group: "votes" } }));
     out.push(new Item("Org chart, rules and roles", { icon: "type-hierarchy", description: `decided by ${t.members.length > 1 ? "votes" : "you"}`, command: { command: "ehiko.teamChart", title: "Org chart" } }));
@@ -927,7 +927,7 @@ async function joinFlow(prefilled) {
   }
   const m = r.out.match(/the project is in (.+)/);
   const dir = m ? m[1].trim() : null;
-  const msg = dir ? `You're in! The project is in ${dir}. Keep your recovery code safe: run “ehiko recovery-code” in a terminal.` : lastLines(r.out, 2);
+  const msg = dir ? `You're in! The project is in ${dir}. Keep your recovery password or recovery words somewhere safe.` : lastLines(r.out, 2);
   const a = await vscode.window.showInformationMessage(msg, ...(dir ? ["Open it", "Add to workspace"] : []));
   if (dir && a === "Open it") vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(dir));
   if (dir && a === "Add to workspace") vscode.workspace.updateWorkspaceFolders((vscode.workspace.workspaceFolders || []).length, 0, { uri: vscode.Uri.file(dir) });
@@ -1207,17 +1207,17 @@ function activate(context) {
   cmd("ehiko.approve", arg => act(pick(arg), ["approve", String(arg.proposal.n)], "Approving"));
   cmd("ehiko.like", arg => act(pick(arg), ["like", String(arg.proposal.n)], "Liking"));
   cmd("ehiko.comment", async arg => {
-    const text = await vscode.window.showInputBox({ prompt: `Comment on #${arg.proposal.n} ${arg.proposal.title} — posted without your name`, ignoreFocusOut: true });
+    const text = await vscode.window.showInputBox({ prompt: `Comment on #${arg.proposal.n} ${arg.proposal.title} — posted anonymously`, ignoreFocusOut: true });
     if (text && text.trim()) act(pick(arg), ["comment", String(arg.proposal.n), text.trim()], "Commenting");
   });
   cmd("ehiko.runChecks", async arg => {
     if (!arg || !arg.proposal) return;
-    const go = await vscode.window.showWarningMessage(`Run the team's checks on #${arg.proposal.n}? This runs the proposal's code on this computer. The result is posted without your name.`, { modal: true }, "Run checks");
+    const go = await vscode.window.showWarningMessage(`Run the team's checks on #${arg.proposal.n}? This runs the proposal's code on this computer. The result is posted anonymously.`, { modal: true }, "Run checks");
     if (go === "Run checks") act(pick(arg), ["check", String(arg.proposal.n), "--yes"], "Running checks");
   });
   cmd("ehiko.newIssue", async arg => {
     const p = pick(arg);
-    const title = await vscode.window.showInputBox({ prompt: "Issue title — posted without your name", placeHolder: "Saving fails on Windows", ignoreFocusOut: true });
+    const title = await vscode.window.showInputBox({ prompt: "Issue title — posted anonymously", placeHolder: "Saving fails on Windows", ignoreFocusOut: true });
     if (!title || !title.trim()) return;
     const body = await vscode.window.showInputBox({ prompt: "Details (optional)", ignoreFocusOut: true });
     const args = ["issue", "new", title.trim()];
@@ -1227,7 +1227,7 @@ function activate(context) {
   cmd("ehiko.issueComment", async arg => {
     const it = await issueArgs(arg);
     if (!it) return;
-    const text = await vscode.window.showInputBox({ prompt: `Comment on #${it.n} ${it.title} — posted without your name`, ignoreFocusOut: true });
+    const text = await vscode.window.showInputBox({ prompt: `Comment on #${it.n} ${it.title} — posted anonymously`, ignoreFocusOut: true });
     if (text && text.trim()) act(it.p, ["issue", "comment", String(it.n), text.trim()], "Commenting");
   });
   cmd("ehiko.closeIssue", async arg => {

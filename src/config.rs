@@ -9,7 +9,7 @@ pub const KEYS: &[(&str, &str, &str)] = &[
     ("autoshare", "on", "ehiko save also shares your work with the team (on or off)"),
     ("mesh", "on", "share the team's history with teammates' computers and relay for them (on or off)"),
     ("upnp", "on", "ask your router to open a port so teammates elsewhere can reach you (on or off)"),
-    ("hide-sender", "on", "send your changes through a teammate's computer first, so hosts and networks can't tell they came from you (on or off)"),
+    ("hide-sender", "on", "send your changes through a teammate's computer first, so the host sees that teammate's address instead of yours (on or off)"),
     ("ask-password", "restore", "when to ask for your password: session (unlock, then stay open) or restore (only to bring back backups)"),
     ("unlock-hours", "8", "how many hours Ehiko stays unlocked after you type your password"),
     ("backup-here", "on", "keep compressed backups of your projects on this computer (on or off)"),

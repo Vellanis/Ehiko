@@ -369,14 +369,14 @@ pub fn resolve(code: &str, relay: Option<&str>) -> Result<Invite> {
     let Some(b) = blob else {
         let mut why = String::from("couldn't find the team for that code.");
         if lan_enabled() {
-            why.push_str(" Nobody on this network answered");
+            why.push_str(" Nobody on this network answered.");
         }
         if tried.is_empty() {
-            why.push_str(" and the code has no hints for finding the team elsewhere — from another network, use the full link they were given (it looks like CODE@ADDRESS) or the full join line");
+            why.push_str(" The code has no hints for finding the team elsewhere, so from another network use the full link they were given (it looks like CODE@ADDRESS) or the full join line.");
         } else {
-            why.push_str(&format!(" ({})", tried.join("; ")));
+            why.push_str(&format!(" ({}).", tried.join("; ")));
         }
-        why.push_str(". Check the code, or ask for a new one — codes expire.");
+        why.push_str(" Check the code, or ask for a new one, since codes expire.");
         bail!("{why}");
     };
     let inv = Invite::open(&k, &b)?;

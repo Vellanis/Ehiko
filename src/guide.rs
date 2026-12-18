@@ -379,6 +379,16 @@ pub fn invite(a: &Args) -> Result<()> {
     } else {
         let r = open_repo()?;
         let rem = client::require_remote(&r)?;
+        let mine = host_dir(&root).join("server.key").exists() && server_public(&root).ok() == Some(rem.server_pub);
+        if mine && background_pid(&root).is_none() && crate::net::hello(&rem.server).is_err() {
+            let mut extra = Vec::new();
+            if let Some(rl) = &relay {
+                extra.push("--relay".to_string());
+                extra.push(rl.clone());
+            }
+            let public = host_background(&root, &extra)?;
+            println!("this computer hosts the team, so it started hosting again in the background ({})", public.split(' ').next().unwrap_or(&public));
+        }
         let (k, org) = crate::net::hello(&rem.server).unwrap_or((rem.server_pub, "team".into()));
         let mut addrs: Vec<String> = match fs::read_to_string(host_dir(&root).join("addresses")) {
             Ok(t) if host_dir(&root).join("server.key").exists() && server_public(&root).ok() == Some(k) => t.split('|').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
@@ -847,15 +857,15 @@ pub fn suggest(cmd: &str) -> Option<&'static str> {
 
 pub fn friendly(msg: &str) -> String {
     let m = msg.to_lowercase();
-    let fix = if m.contains("not inside a ehiko project") {
+    let fix = if m.contains("not inside an ehiko project") {
         Some("go into your project folder (cd FOLDER), or start one here:  ehiko start   — or just run  ehiko  for a guided start")
     } else if m.contains("can't reach") || m.contains("connection refused") || m.contains("timed out") {
-        Some("the team's host looks offline. Your work is safe on this computer — try again later, or ask whoever hosts to run  ehiko host")
-    } else if m.contains("not logged in") {
+        Some("the team's host looks offline. Your work stays on this computer — try again later, or ask whoever hosts to run  ehiko host")
+    } else if m.contains("not logged in") || m.contains("no ehiko identity") {
         Some("join your team with  ehiko join CODE, or start a project of your own with  ehiko start")
     } else if m.contains("unrecorded changes") {
         Some("save them first:  ehiko save \"what you did\"   (or throw them away with  ehiko discard — ehiko undo brings them back)")
-    } else if m.contains("isn't connected to a server") {
+    } else if m.contains("isn't part of a team yet") {
         Some("this project is only on your computer. To work with others:  ehiko invite")
     } else if m.contains("server key changed") {
         Some("someone may be pretending to be your team's host. Don't continue — ask the team whether the host changed")
@@ -906,7 +916,7 @@ pub fn recovery_code(a: &Args) -> Result<()> {
     }
     if a.has("--saved") {
         mark_recovery(&identity::Recovery::Words)?;
-        println!("thanks — no more reminders. Keep the code somewhere offline and private.");
+        println!("thanks, no more reminders. Keep your recovery words somewhere safe and offline.");
         return Ok(());
     }
     let id = identity::load()?;

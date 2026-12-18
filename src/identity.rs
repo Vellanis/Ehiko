@@ -144,7 +144,7 @@ fn encode_file(body: &[u8]) -> Result<Vec<u8>> {
 #[cfg(windows)]
 fn decode_file(raw: &[u8]) -> Result<(Vec<u8>, bool)> {
     match raw.strip_prefix(PROTECTED) {
-        Some(b) => Ok((dpapi::unprotect(b).map_err(|e| err!("can't unlock your identity: {} — it can only be opened by the Windows account that saved it; use `ehiko recover` with your recovery code", e.0))?, false)),
+        Some(b) => Ok((dpapi::unprotect(b).map_err(|e| err!("can't unlock your identity: {} — it can only be opened by the Windows account that saved it; use `ehiko recover` with your recovery password or recovery words", e.0))?, false)),
         None => Ok((raw.to_vec(), true)),
     }
 }
@@ -152,7 +152,7 @@ fn decode_file(raw: &[u8]) -> Result<(Vec<u8>, bool)> {
 #[cfg(not(windows))]
 fn decode_file(raw: &[u8]) -> Result<(Vec<u8>, bool)> {
     if raw.starts_with(PROTECTED) {
-        bail!("this identity file was protected by Windows and can't be opened here — use `ehiko recover` with your recovery code");
+        bail!("this identity file was protected by Windows and can't be opened here — use `ehiko recover` with your recovery password or recovery words");
     }
     Ok((raw.to_vec(), false))
 }
@@ -233,7 +233,7 @@ fn load_inner() -> Result<Identity> {
         let pw = ask_password("password to unlock Ehiko: ")?;
         return unlock(&pw);
     }
-    bail!("not logged in — run `ehiko login` (or `ehiko start` for a local-only identity)")
+    bail!("there's no Ehiko identity on this computer yet")
 }
 
 pub fn peek() -> Option<Identity> {

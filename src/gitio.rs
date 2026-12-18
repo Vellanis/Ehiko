@@ -364,7 +364,7 @@ pub fn print_import(out: &Imported) {
         println!("{} of these branches came from remote branches, such as origin/NAME", out.from_remotes);
     }
     if let Some(c) = &out.current {
-        println!("you're on {c}; git authors and dates were left out so nobody's history identifies them");
+        println!("you're on {c}; git authors and dates were left out");
     }
     if out.normalized > 0 {
         println!("{} had Windows line endings from git's checkout; they now match the history (git still sees no change)", if out.normalized == 1 { "1 file".to_string() } else { format!("{} files", out.normalized) });
@@ -488,7 +488,7 @@ pub fn export_cmd(a: &Args) -> Result<()> {
     let n = export(&r, &dir)?;
     wait.done();
     println!("wrote {n} record{} to a git repository in {}", if n == 1 { "" } else { "s" }, display_path(&dir));
-    println!("authors show as 'anonymous' and dates are placeholders, so the copy doesn't reveal who did what or when");
+    println!("authors show as 'anonymous' and dates are placeholders");
     println!("note: anyone who can read that copy can read all the code");
     Ok(())
 }

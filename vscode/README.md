@@ -44,7 +44,7 @@ You save a change on your computer. A computer your team runs stores it, compres
 
 ## Reviews, issues and checks
 
-The Reviews view lists proposals with their approvals and check results. Open a proposal's changes and click the plus next to a line to comment on it, or resolve a thread when it's done. **Run checks** runs the team's tests from `ehiko.checks` on a proposal and posts the result without your name. The Issues view lists the team's issues, and you can open, comment on and close them from there.
+The Reviews view lists proposals with their approvals and check results. Open a proposal's changes and click the plus next to a line to comment on it, or resolve a thread when it's done. **Run checks** runs the team's tests from `ehiko.checks` on a proposal and posts the result anonymously. The Issues view lists the team's issues, and you can open, comment on and close them from there.
 
 ## Who can see what
 

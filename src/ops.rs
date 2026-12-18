@@ -1,6 +1,5 @@
 use crate::diff::{has_conflict_markers, is_binary, merge3, unified};
 use crate::repo::{cshort, vshort, MoveState, Repo};
-use crate::store::objects::MODE_FILE;
 use crate::store::{Flat, Id, Version};
 use crate::util::Result;
 use crate::{bail, err};
@@ -49,7 +48,7 @@ pub fn merge_flats(r: &Repo, base: &Flat, ours: &Flat, theirs: &Flat, ol: &str, 
                         if m.conflicts > 0 {
                             conflicts.push(format!("{p} ({} conflicting region{})", m.conflicts, if m.conflicts == 1 { "" } else { "s" }));
                         }
-                        let mode = if oe.0 == te.0 { oe.0 } else { MODE_FILE.max(oe.0) };
+                        let mode = if oe.0 == te.0 || b.map(|be| be.0) != Some(oe.0) { oe.0 } else { te.0 };
                         Some((mode, r.store.put_file(m.text.as_bytes(), mode)?))
                     }
                 }
@@ -339,7 +338,7 @@ fn apply_delta(r: &mut Repo, base: &Flat, theirs: &Flat, label: &str, title: Str
     }
     if m.flat == ours {
         r.commit_op(opname, before)?;
-        bail!("that change is already here — nothing to do");
+        bail!("that wouldn't change any of your files, so there's nothing to do");
     }
     let tree = crate::store::objects::build_tree(&r.store, &m.flat)?;
     let v = Version { change: Repo::new_change_id(), tree, parents: r.state.head.into_iter().collect(), predecessor: None, title, description: String::new(), note };

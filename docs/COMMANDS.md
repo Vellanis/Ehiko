@@ -107,6 +107,7 @@ When you save on a team, your version becomes a proposal. Teammates review it, a
 
 ```sh
 ehiko review                    # see proposals, numbered
+ehiko compare 1                 # see what proposal 1 changes
 ehiko approve 1                 # approve proposal 1
 ehiko comment 1 "Nice, thanks"  # comment on it
 ehiko comment 1 "Typo" --file README.md --line 12   # comment on one line
@@ -115,6 +116,7 @@ ehiko comment 1 "Typo" --file README.md --line 12   # comment on one line
 | Command | What it does |
 |---|---|
 | `ehiko review` | Lists open proposals with numbers, what each still needs, and the comments. |
+| `ehiko compare N` | Shows the lines proposal N adds and removes compared with the team's main. |
 | `ehiko approve N` | Approves proposal number N. |
 | `ehiko approve N --group GROUP` | Approves on behalf of one of your groups, when the rules ask for an approval from that group. |
 | `ehiko comment N "TEXT"` | Comments on proposal number N. Within one proposal, your comments share one pseudonym. |
@@ -207,7 +209,7 @@ This computer's settings are:
 | `ehiko validators` | Shows how many votes each validator holds. |
 | `ehiko validate` | Runs a validator on this computer, so your votes help agree on changes. |
 | `ehiko validate --background` / `--stop` | Keeps the validator running in the background, or stops it. |
-| `ehiko delegate NAME` / `me` | Gives your vote to another member privately, or takes it back. |
+| `ehiko delegate NAME` / `me` | Gives your vote to another member anonymously, or takes it back. |
 | `ehiko peers` | Shows teammates' computers this one knows, and how they reach it. |
 | `ehiko relay [--listen ADDRESS]` | Runs a relay. Hosts behind routers connect through it, and invite codes are found through it. |
 | `ehiko password` | Sets your password on the current host. |
@@ -219,7 +221,7 @@ You can bring a Git project in, keep using Git's command names, and write a Git 
 | Command | What it does |
 |---|---|
 | `ehiko import-git [PATH]` | Brings in a Git repository's history, with its local and remote branches. Add `--force` to bring it into a project that already has versions. |
-| `ehiko export-git FOLDER` | Writes a plain Git copy. Authors and times are hidden. |
+| `ehiko export-git FOLDER` | Writes a plain Git copy without authors and times. |
 | `ehiko init`, `status`, `diff`, `commit`, `log`, `checkout`, `merge`, `rebase`, `cherry-pick`, `revert`, `clone`, `pull`, `push`, `fetch` | Git's names for the matching Ehiko commands. For example, `ehiko commit -m "MESSAGE"` saves and `ehiko checkout -b NAME` starts a branch. |
 
 Ehiko keeps its own files out of Git, so a project can use both.
@@ -261,6 +263,7 @@ These settings belong to this computer. Change them with `ehiko config NAME VALU
 |---|---|
 | `ehiko journal` | Shows a signed record of the actions taken on this computer. Add `--verify` to check nobody changed it, or `--export FILE` to save it. |
 | `ehiko upgrade [--check]` | Installs the newest signed release of Ehiko. With `--check`, it only looks. |
+| `ehiko uninstall [--keep-data] [--yes]` | Removes Ehiko from this computer: your identity, settings, agents and backups, and the program if Ehiko's installer put it there. It asks you to type `uninstall` first, unless you add `--yes`. Projects, their history and the VS Code extension stay. With `--keep-data`, only the program is removed. |
 | `ehiko sbom [--out FILE]` | Writes a list of what Ehiko is built from, in CycloneDX format. |
 | `ehiko version` | Prints which version of Ehiko you have. |
 

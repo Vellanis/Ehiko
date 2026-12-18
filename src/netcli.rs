@@ -127,7 +127,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
             if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
                 println!("\nRECOVERY WORDS (shown once — store them offline; they are your identity key):\n\n{}", crate::words::grid(&id.key.seed()));
             } else {
-                println!("recovery code not shown because output is going to a file or another program — run `ehiko recovery-code` in a terminal to see it");
+                println!("recovery words not shown because output is going to a file or another program — run `ehiko recovery-code` in a terminal to see them");
             }
         }
         "login" => {
@@ -154,7 +154,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
             let mut r = open_repo()?;
             let (pk, org) = client::server_key(server)?;
             client::save_remote(&r, &Remote { server: server.into(), relay: a.get("--relay").map(|s| s.to_string()), server_pub: pk, candidate: None })?;
-            println!("connected to {org} at {server}{}", a.get("--relay").map(|x| format!(" (anonymous traffic via relay {x})")).unwrap_or_default());
+            println!("connected to {org} at {server}{}", a.get("--relay").map(|x| format!(" (through relay {x})")).unwrap_or_default());
             let (_, rep) = client::update(&mut r)?;
             report(&rep);
         }
@@ -212,7 +212,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
             }
             if a.has("--paraphrase") {
                 let p = crate::assist::paraphrase(&text)?;
-                println!("paraphrased by the local model (hides writing style):\n  {p}");
+                println!("paraphrased by the local model, so your writing style is harder to recognize:\n  {p}");
                 if !a.has("--yes") {
                     println!("re-run with --yes to post the paraphrased version");
                     return Ok(());
@@ -354,7 +354,7 @@ fn cmd_review(a: &Args) -> Result<()> {
 fn cmd_members() -> Result<()> {
     let mut r = open_repo()?;
     let (v, _) = client::update(&mut r)?;
-    println!("epoch {} — team changes are decided by {} and need {} vote{}", v.org.epoch, crate::chain::group_label(&v.org.gov_group()), v.org.admin_threshold, if v.org.admin_threshold == 1 { "" } else { "s" });
+    println!("team changes are decided by {} and need {} vote{}", crate::chain::group_label(&v.org.gov_group()), v.org.admin_threshold, if v.org.admin_threshold == 1 { "" } else { "s" });
     for (a, m) in &v.org.members {
         let mut g: Vec<String> = m.groups.iter().cloned().collect();
         g.insert(0, "everyone".into());

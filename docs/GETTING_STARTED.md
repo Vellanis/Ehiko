@@ -50,6 +50,12 @@ At the end, setup lists the commands for more choices, such as `ehiko config` fo
 
 Run `ehiko upgrade` to install the newest release. Ehiko only installs a release whose manifest is signed with the Ehiko release key, and it checks the size and fingerprint of the download before it replaces anything. Run `ehiko upgrade --check` to see whether a newer release exists without installing it.
 
+### Uninstalling Ehiko
+
+Run `ehiko uninstall`. It lists what it will remove and asks you to type `uninstall` before it does anything. It stops background hosting, then removes your identity, settings, agents and backups, and the program if Ehiko's installer put it there. It removes the installer's PATH entry on Windows too. Your projects, the history in each project's `.ehiko` folder and the VS Code extension stay. With `--keep-data`, only the program is removed.
+
+Keep your recovery password or recovery words if you might come back to your teams as the same person.
+
 ## Try it first with a practice team
 
 Run `ehiko practice` before anything else. Ehiko plays three teammates, Ana, Ben and Cleo, on your computer, with the same commands real teammates use. You share a change, Ana comments on a line, Cleo comments and Ben approves, and you see that none of them is named. Then someone asks who wrote Cleo's comment, and the team takes a majority vote, 3 of the 4 of you, to reveal it in front of everyone. Nothing leaves your computer, and the practice team is removed afterwards.

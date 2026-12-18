@@ -42,7 +42,13 @@ pub fn dial(addr: &str) -> Result<TcpStream> {
             Err(e) => last = Some(e),
         }
     }
-    Err(err!("can't reach {addr}: {}", last.map(|e| e.to_string()).unwrap_or_else(|| "no address".into())))
+    let why = match last {
+        Some(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "nothing is listening there".to_string(),
+        Some(e) if e.kind() == std::io::ErrorKind::TimedOut => "no answer".to_string(),
+        Some(e) => e.to_string(),
+        None => "no address".to_string(),
+    };
+    Err(err!("can't reach {addr}: {why}"))
 }
 
 fn connect(addr: &str) -> Result<TcpStream> {

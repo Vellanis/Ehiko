@@ -281,6 +281,8 @@ struct Talk {
     child: std::process::Child,
     seen: Arc<Mutex<String>>,
     used: usize,
+    readers: Vec<std::thread::JoinHandle<()>>,
+    stdout: Arc<Mutex<String>>,
 }
 
 impl Talk {
@@ -304,19 +306,25 @@ impl Talk {
             .spawn()
             .unwrap();
         let seen = Arc::new(Mutex::new(String::new()));
-        for mut r in [Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>, Box::new(child.stderr.take().unwrap())] {
+        let stdout = Arc::new(Mutex::new(String::new()));
+        let mut readers = Vec::new();
+        for (mut r, only) in [(Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>, Some(stdout.clone())), (Box::new(child.stderr.take().unwrap()), None)] {
             let s = seen.clone();
-            std::thread::spawn(move || {
+            readers.push(std::thread::spawn(move || {
                 let mut b = [0u8; 512];
                 while let Ok(n) = r.read(&mut b) {
                     if n == 0 {
                         break;
                     }
-                    s.lock().unwrap().push_str(&String::from_utf8_lossy(&b[..n]));
+                    let text = String::from_utf8_lossy(&b[..n]);
+                    s.lock().unwrap().push_str(&text);
+                    if let Some(o) = &only {
+                        o.lock().unwrap().push_str(&text);
+                    }
                 }
-            });
+            }));
         }
-        Talk { child, seen, used: 0 }
+        Talk { child, seen, used: 0, readers, stdout }
     }
 
     fn wait_for(&mut self, prompt: &str) -> String {
@@ -348,9 +356,12 @@ impl Talk {
     fn finish(mut self) -> String {
         drop(self.child.stdin.take());
         let _ = self.child.wait();
-        std::thread::sleep(Duration::from_millis(100));
+        for r in self.readers.drain(..) {
+            let _ = r.join();
+        }
         self.seen.lock().unwrap().clone()
     }
+
 }
 
 #[test]
@@ -483,12 +494,14 @@ fn recovery_password_edge_cases() {
     t.say("(Enter to skip): ", "");
     t.say("share your work when you save? [Y/n]: ", "");
     t.say("through a teammate's computer? [Y/n]: ", "n");
+    let printed = t.stdout.clone();
     let out = t.finish();
+    let printed = printed.lock().unwrap().clone();
     c.check("only spaces count as too short", out.contains("use at least 12 characters"), &out);
     c.check("a list of recovery words can't be a recovery password", out.contains("looks like a list of recovery words"), &out);
     c.check("extra spaces and a Windows line ending still match the second time", out.contains("your recovery password is set"), &out);
     c.check("no words to write down", !out.contains("have you written them down"), &out);
-    c.check("setup ends without waiting for an answer", out.trim_end().ends_with("https://github.com/Vellanis/Ehiko"), &out);
+    c.check("setup ends with the GitHub link", printed.trim_end().ends_with("https://github.com/Vellanis/Ehiko"), &printed);
     let cfg = e.run("ann", ".", &["config"]);
     c.check("turning off sending through a teammate is saved", cfg.contains("hide-sender   off"), &cfg);
     let ann = words_on(&e, "ann");

@@ -139,7 +139,7 @@ function render() {
         area,
         el("div", { class: "pair", style: "margin-top:0" },
           btn("Rewrite", { cls: "secondary", title: "Rewrite it in a neutral style so your writing doesn't give you away", disabled: !draft.comment.trim(), click: () => task("paraphrase", { text: draft.comment }, "Rewriting your comment") }),
-          btn("Post", { disabled: !draft.comment.trim(), title: "Posted without your name", click: () => { send({ type: "comment", n: draft.n, text: draft.comment }); draft.comment = ""; keep(); render(); } }))));
+          btn("Post", { disabled: !draft.comment.trim(), title: "Posted anonymously", click: () => { send({ type: "comment", n: draft.n, text: draft.comment }); draft.comment = ""; keep(); render(); } }))));
       kids.push(slot("reviews"));
     } else kids.push(el("p", { class: "sub", text: "Nothing to review" }));
   }

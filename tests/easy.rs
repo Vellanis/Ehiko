@@ -90,7 +90,7 @@ fn everyday_commands_and_safety() {
     let o = v(&["ask", "how", "do", "I", "undo", "a", "mistake"]);
     c.check("ask works without a local model", o.contains("ehiko undo") && o.contains("not run"), &o);
     let o = e.run("me", ".", &["changes"]);
-    c.check("errors come with a fix", o.contains("not inside a ehiko project") && o.contains("→"), &o);
+    c.check("errors come with a fix", o.contains("not inside an Ehiko project") && o.contains("→"), &o);
     let o = v(&["show", "@", "notes.txt"]);
     c.check("show prints a file from a version", o == "one\ntheirs\n", &o);
 

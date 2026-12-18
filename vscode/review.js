@@ -49,7 +49,7 @@ async function showThreads(doc) {
   const threads = [];
   for (const [line, list] of byLine) {
     const t = ctl.createCommentThread(doc.uri, new vscode.Range(line - 1, 0, line - 1, 0), list.map(asComment));
-    t.label = `#${found.proposal.n} line ${line} · names are never shown`;
+    t.label = `#${found.proposal.n} line ${line} · comments are anonymous`;
     t.ehikoIds = list.map(c => c.id);
     t.contextValue = list.every(c => c.resolved) ? "resolved" : "open";
     t.collapsibleState = list.every(c => c.resolved) ? vscode.CommentThreadCollapsibleState.Collapsed : vscode.CommentThreadCollapsibleState.Expanded;
@@ -86,7 +86,7 @@ async function resolve(thread, reopen) {
 function init(context, d) {
   deps = d;
   ctl = vscode.comments.createCommentController("ehiko.review", "Ehiko review");
-  ctl.options = { prompt: "Comment on this line — posted without your name", placeHolder: "What should change here?" };
+  ctl.options = { prompt: "Comment on this line — posted anonymously", placeHolder: "What should change here?" };
   ctl.commentingRangeProvider = {
     provideCommentingRanges(doc) {
       const at = parse(doc.uri);

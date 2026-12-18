@@ -255,7 +255,7 @@ fn team_end_to_end() {
     let o = e.run("carol", "carol-proj", &["logout"]);
     c.check("logout removes the identity", o.contains("logged out") && !e.exists("carol-home/identity"), &o);
     let o = e.run("carol", "carol-proj", &["changes"]);
-    c.check("commands need a login afterwards", o.contains("not logged in"), &o);
+    c.check("commands need a login afterwards", o.contains("no Ehiko identity"), &o);
     let o = e.run_pw("carol", ".", &["recover", "carol", "--server", &s, "--key", &code], Some("new-pass-999"));
     c.check("recovery code resets the password", o.contains("password reset"), &o);
     e.run("carol", "carol-proj", &["logout"]);
