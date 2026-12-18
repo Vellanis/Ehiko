@@ -412,7 +412,9 @@ async function discover() {
       }
     } catch (e) {}
   }
-  await refreshAll();
+  await setContext("ehiko.hasProject", projects.length > 0);
+  await refreshAll(true);
+  refreshAll();
 }
 
 async function openChange(arg) {
@@ -1340,8 +1342,13 @@ function activate(context) {
     if (!where) return;
     if (hasProject(where)) {
       await discover();
-      vscode.commands.executeCommand("workbench.view.scm");
-      return vscode.window.showInformationMessage("Loaded the ehiko project that is already in this folder.");
+      const p = projectFor(where);
+      if (!p || !p.state) {
+        output.show();
+        return vscode.window.showErrorMessage(`This folder has an ehiko project, but the extension couldn't read it with ${exe()}. Check that  ehiko version  in a terminal says ${require("./package.json").version} or newer, then reload VS Code.`);
+      }
+      vscode.commands.executeCommand("workbench.view.extension.ehiko");
+      return vscode.window.showInformationMessage("Loaded the ehiko project in this folder. Your changes and history are in the ehiko panel. Ehiko doesn't use Git, so Git's \"Initialize Repository\" button isn't needed.");
     }
     if (sameDir(path.join(where, ".ehiko"), identityHome())) {
       const a = await vscode.window.showWarningMessage("This is your home folder, where ehiko keeps your identity. Open a folder for your project instead.", "Open Folder");
@@ -1370,6 +1377,7 @@ function activate(context) {
       const s = await act(p, ["save", "First version"], "Saving your files");
       if (!s.ok) return;
     }
+    vscode.commands.executeCommand("workbench.view.extension.ehiko");
     const next = c.preset === "just-me" ? ["Open Source Control"] : ["Invite teammates", "Later"];
     vscode.window.showInformationMessage("Your ehiko project is ready.", ...next).then(a => {
       if (a === "Invite teammates") vscode.commands.executeCommand("ehiko.invite");
