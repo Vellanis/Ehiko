@@ -154,6 +154,7 @@ Security and upkeep
   journal [--verify|--export FILE]   signed, tamper-evident record of actions on this computer
   recovery-code [--file F|--saved|--password]   your 26 recovery words, a printable copy, confirm they're stored, or say you use a recovery password
   upgrade [--check]          install the newest ehiko (signature-checked)
+  convert                    bring a project made by ehiko 0.14 or older to the new format, keeping its history
   uninstall [--keep-data]    remove Ehiko from this computer (keeps projects and the VS Code extension)
   sbom [--out FILE]          software bill of materials (CycloneDX)
   version                    which ehiko this is
@@ -261,6 +262,7 @@ fn dispatch(argv: &[String]) -> Result<()> {
         "practice" => crate::practice::practice(&a)?,
         "agent" => crate::agent::cmd(&a)?,
         "uninstall" => crate::uninstall::uninstall(&a)?,
+        "convert" => crate::legacy::convert_cmd(&a)?,
         "peers" => crate::guide::peers(&a)?,
         "invite" => crate::guide::invite(&a)?,
         "conflicts" => crate::guide::conflicts(&a)?,

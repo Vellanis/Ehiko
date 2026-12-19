@@ -387,6 +387,9 @@ async function check(name, f) {
     assert.strictEqual(t.older([0, 17, 0], [0, 16, 9]), false);
     assert.strictEqual(t.older(null, [0, 16, 2]), true);
     assert.strictEqual(t.older([0, 16, 2], null), false);
+    assert.strictEqual(t.needsConvert("ehiko: this project was made by ehiko 0.14 or older. To keep its history, run  ehiko convert. To start over without it, delete the .ehiko folder"), true);
+    assert.strictEqual(t.needsConvert("ehiko: not inside an Ehiko project"), false);
+    assert.strictEqual(t.needsConvert(""), false);
     assert.deepStrictEqual(t.versionOf("ehiko 0.16.2\n"), [0, 16, 2]);
     fs.rmSync(base, { recursive: true, force: true });
   });

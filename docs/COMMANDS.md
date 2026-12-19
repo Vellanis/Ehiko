@@ -263,6 +263,7 @@ These settings belong to this computer. Change them with `ehiko config NAME VALU
 |---|---|
 | `ehiko journal` | Shows a signed record of the actions taken on this computer. Add `--verify` to check nobody changed it, or `--export FILE` to save it. |
 | `ehiko upgrade [--check]` | Installs the newest signed release of Ehiko. With `--check`, it only looks. |
+| `ehiko convert` | Converts a project made by Ehiko 0.14 or older to the new format, which doesn't encrypt files. Its saved versions, branches and undo history are kept, and the old copy stays in `.ehiko-unused-old`. |
 | `ehiko uninstall [--keep-data] [--yes]` | Removes Ehiko from this computer: your identity, settings, agents and backups, and the program if Ehiko's installer put it there. It asks you to type `uninstall` first, unless you add `--yes`. Projects, their history and the VS Code extension stay. With `--keep-data`, only the program is removed. |
 | `ehiko sbom [--out FILE]` | Writes a list of what Ehiko is built from, in CycloneDX format. |
 | `ehiko version` | Prints which version of Ehiko you have. |

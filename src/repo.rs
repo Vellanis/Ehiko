@@ -281,7 +281,7 @@ pub fn is_project(dir: &Path) -> bool {
 pub fn find_root(start: &Path) -> Result<PathBuf> {
     let mut p = start.canonicalize()?;
     loop {
-        if is_project(&p) {
+        if is_project(&p) || (p.join(crate::legacy::WORK).is_dir() && crate::legacy::wait_for_swap(&p)) {
             return Ok(p);
         }
         if !p.pop() {
@@ -292,8 +292,11 @@ pub fn find_root(start: &Path) -> Result<PathBuf> {
 
 pub fn make_room(root: &Path) -> Result<()> {
     let dot = root.join(DOT);
-    if dot.join(FORMAT).is_file() || dot.join("keyring").is_file() {
+    if dot.join(FORMAT).is_file() {
         bail!("this folder is already an ehiko project");
+    }
+    if dot.join("keyring").is_file() {
+        bail!("this folder is already an ehiko project, made by ehiko 0.14 or older. To keep its history, run  ehiko convert. To start over without it, delete the .ehiko folder and run  ehiko start  again");
     }
     if !dot.exists() {
         return Ok(());
@@ -434,7 +437,7 @@ impl Repo {
         let root = find_root(start)?;
         let dot = root.join(DOT);
         if crate::legacy::is_old(&dot) {
-            crate::legacy::convert(&root, &id)?;
+            crate::legacy::offer(&root, &id)?;
         }
         check_format(&dot)?;
         hide_from_git(&root);

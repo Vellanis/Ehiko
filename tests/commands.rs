@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 const SOLO: &[&str] = &[
-    "help", "version", "sbom", "bench", "ask", "practice", "agent", "uninstall", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
+    "help", "version", "sbom", "bench", "ask", "practice", "agent", "uninstall", "convert", "start", "init", "add", "changes", "status", "save", "record", "commit", "history", "log", "show", "search", "blame", "compare", "diff",
     "branch", "switch", "checkout", "idea", "ideas", "combine", "merge", "conflicts", "keep", "move", "rebase", "copy-change", "cherry-pick", "reverse", "revert", "restore",
     "discard", "undo", "ignore", "backups", "bring-back", "journal", "config", "export-git", "import-git", "recovery-code", "setup", "protect", "unlock", "lock", "release", "release keygen",
     "release sign", "upgrade", "api", "api state", "api history", "api changes", "api file-history", "api diff", "assist", "assist title", "assist explain", "assist check",
@@ -111,7 +111,7 @@ fn every_solo_command_works() {
     let o = e.run("al", ".", &["agent"]);
     t.ok("agent", "explains agents and their jobs (the full scenario is in tests/agents.rs)", &o, &["team members that an AI model runs", "review", "approve", "check", "fix"]);
     let o = e.run_input("al", ".", &["uninstall"], &[("EHIKO_INTERACTIVE", "1")], "no\n");
-    t.ok("uninstall", "lists what it would remove and stops when you don't confirm (the full scenario is in tests/uninstall.rs)", &o, &["This removes Ehiko", "nothing was removed"]);
+    t.ok("uninstall", "lists what it would remove and stops when you don't confirm (the full scenario is in tests/removing_ehiko.rs)", &o, &["This removes Ehiko", "nothing was removed"]);
     let o = e.run("al", ".", &["practice"]);
     t.ok("practice", "shows a practice team reviewing anonymously, then makes a practice project", &o, &["anon #1", "approved anonymously", "written by cleo", "made a practice project"]);
     t.c.check("the practice team leaves no host or files behind", !o.contains("ehiko host --stop") && !e.run("al", "ehiko-practice", &["status"]).contains("background host"), &o);
@@ -124,6 +124,8 @@ fn every_solo_command_works() {
     t.ok("init", "Git's name for start", &o, &["plain"]);
     let o = e.run("al", "solo", &["add", "."]);
     t.ok("add", "explains that adding isn't needed", &o, &["no need to add"]);
+    let o = e.run("al", "solo", &["convert"]);
+    t.ok("convert", "says a new project has nothing to convert (the full scenario is in tests/old_projects.rs)", &o, &["already uses the new format"]);
 
     t.c.section("saving and looking back");
     e.write("solo/a.txt", "one\n");

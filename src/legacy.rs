@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const WORK: &str = ".ehiko-converting";
+pub const WORK: &str = ".ehiko-converting";
 const STALE: u64 = 15;
 const KEPT_PLAIN: &[&str] = &["journal", "id", "ai-permissions", "cover.every"];
 const TEAM_FILES: &[&str] = &["remote", "chain", "checkpoint", "tokens", "delegation", "peers", "validator", "host", "outbox", "ai-share-key"];
@@ -195,6 +195,29 @@ impl Converter<'_> {
     }
 }
 
+fn quiet_for(work: &Path) -> Option<Duration> {
+    let touched = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    let last = [touched(&work.join("alive")), touched(&work.join("format")), touched(work)].into_iter().flatten().max()?;
+    SystemTime::now().duration_since(last).ok()
+}
+
+pub fn wait_for_swap(root: &Path) -> bool {
+    let work = root.join(WORK);
+    let dot = root.join(DOT);
+    let start = SystemTime::now();
+    while work.is_dir() && start.elapsed().unwrap_or_default() < Duration::from_secs(STALE * 4) {
+        if crate::repo::is_project(root) {
+            return true;
+        }
+        if work.join("format").is_file() && !dot.exists() && quiet_for(&work).is_some_and(|d| d > Duration::from_secs(STALE)) {
+            let _ = fs::rename(&work, &dot);
+            continue;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    crate::repo::is_project(root)
+}
+
 pub fn is_old(dot: &Path) -> bool {
     dot.join("keyring").is_file() && !dot.join("format").exists()
 }
@@ -206,11 +229,13 @@ fn take_lock(root: &Path) -> Result<PathBuf> {
         if fs::create_dir(&work).is_ok() {
             return Ok(work);
         }
-        let touched = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-        let last = touched(&work.join("alive")).into_iter().chain(touched(&work)).max();
-        let quiet = last.and_then(|t| SystemTime::now().duration_since(t).ok());
-        if quiet.is_some_and(|d| d > Duration::from_secs(STALE)) {
-            let _ = fs::remove_dir_all(&work);
+        if quiet_for(&work).is_some_and(|d| d > Duration::from_secs(STALE)) {
+            let dot = root.join(DOT);
+            if work.join("format").is_file() && !dot.exists() {
+                let _ = fs::rename(&work, &dot);
+            } else {
+                let _ = fs::remove_dir_all(&work);
+            }
             continue;
         }
         if start.elapsed().unwrap_or_default() > Duration::from_secs(STALE * 4) {
@@ -230,18 +255,46 @@ fn aside_name(root: &Path) -> PathBuf {
     p
 }
 
-pub fn convert(root: &Path, id: &Identity) -> Result<()> {
+const OLD: &str = "this project was made by ehiko 0.14 or older";
+
+pub fn offer(root: &Path, id: &Identity) -> Result<()> {
+    if !crate::guide::interactive() {
+        bail!("{OLD}. To keep its history, run  ehiko convert. To start over without it, delete the .ehiko folder in the project and run  ehiko start  again; your files stay");
+    }
+    eprintln!("{OLD}. Ehiko can convert it to the new format, which doesn't encrypt files, and keep its saved versions.");
+    let a = crate::guide::ask("Convert it now? (yes/no) ")?.to_lowercase();
+    if a == "y" || a == "yes" {
+        convert(root, id)?;
+        return Ok(());
+    }
+    bail!("nothing was changed. Run  ehiko convert  when you want to keep its history in the new format")
+}
+
+pub fn convert_cmd(_a: &crate::cli::Args) -> Result<()> {
+    let root = crate::repo::find_root(&crate::cli::cwd())?;
+    if !is_old(&root.join(DOT)) {
+        println!("this project already uses the new format, so there's nothing to convert");
+        return Ok(());
+    }
+    let id = crate::identity::load()?;
+    if !convert(&root, &id)? {
+        println!("this project already uses the new format, so there's nothing to convert");
+    }
+    Ok(())
+}
+
+pub fn convert(root: &Path, id: &Identity) -> Result<bool> {
     let dot = root.join(DOT);
     let work = take_lock(root)?;
     if !is_old(&dot) {
         let _ = fs::remove_dir_all(&work);
-        return Ok(());
+        return Ok(false);
     }
     let r = convert_locked(root, &dot, &work, id);
     if r.is_err() {
         let _ = fs::remove_dir_all(&work);
     }
-    r
+    r.map(|_| true)
 }
 
 fn convert_locked(root: &Path, dot: &Path, work: &Path, id: &Identity) -> Result<()> {
@@ -300,7 +353,7 @@ fn convert_locked(root: &Path, dot: &Path, work: &Path, id: &Identity) -> Result
     let _ = fs::write(aside.join(".gitignore"), "*\n");
     let name = aside.file_name().unwrap_or_default().to_string_lossy().to_string();
     let s = if count == 1 { "" } else { "s" };
-    eprintln!("converted this project from the old ehiko format and kept its {count} saved version{s}. Files are no longer encrypted. The old copy is in {name}; delete that folder once your project looks right");
+    eprintln!("converted this project from the old ehiko format and kept its {count} saved version{s}. The old copy is in {name}; delete that folder once your project looks right");
     if team {
         eprintln!("the old team link can't be carried over. To work with others again, run  ehiko invite");
     }

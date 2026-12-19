@@ -177,6 +177,24 @@ function ehikoUri(root, ref, relPath) {
   return vscode.Uri.from({ scheme: "ehiko", path: "/" + relPath, query: JSON.stringify({ root, ref }) });
 }
 
+function needsConvert(out) {
+  return /0\.14 or older/.test(out || "") && /ehiko convert/.test(out || "");
+}
+
+async function offerConvert(p) {
+  const a = await vscode.window.showWarningMessage(`The project in ${p.name()} was made by Ehiko 0.14 or older. Convert it to the new format to keep its history? The new format doesn't encrypt files.`, "Convert", "Not now");
+  if (a !== "Convert") return;
+  const r = await run(p.root, ["convert"]);
+  if (!r.ok) {
+    vscode.window.showErrorMessage(firstLine(r.out.replace(/^ehiko:\s*/, ""), "Ehiko couldn't convert the project."));
+    return;
+  }
+  vscode.window.showInformationMessage(firstLine(r.out, "Converted the project."));
+  p.warned = null;
+  await p.refresh(true);
+  p.refresh();
+}
+
 function firstLine(text, fallback) {
   return (text || "").trim().split("\n").map(l => l.trim()).filter(Boolean)[0] || fallback;
 }
@@ -213,6 +231,13 @@ class Project {
     if (!s && !offline) s = await json(this.root, ["api", "state", "--offline"]);
     if (!s) {
       const r = await run(this.root, ["api", "state", "--offline"]);
+      if (!r.missing && needsConvert(r.out)) {
+        if (this.warned !== "convert") {
+          this.warned = "convert";
+          offerConvert(this);
+        }
+        return;
+      }
       const why = r.missing ? "the ehiko program wasn't found" : firstLine(r.out.replace(/^ehiko:\s*/, ""), "it gave an answer the extension can't read");
       if (this.warned !== why) {
         this.warned = why;
@@ -1519,4 +1544,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, _test: { graphHtml, firstLine, hasProject, older, versionOf } };
+module.exports = { activate, deactivate, _test: { graphHtml, firstLine, hasProject, older, versionOf, needsConvert } };

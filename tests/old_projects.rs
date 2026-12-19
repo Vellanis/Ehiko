@@ -79,10 +79,10 @@ fn opens(name: &str) {
     let mut c = Checks::new();
     c.section(&format!("a project made by {name}, left in the middle of a combine"));
     place(&e, name, "me", "p");
-    let (ok, out, err) = e.run_split("me", "p", &["log"]);
-    c.check("the first command succeeds", ok, &err);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
+    c.check("ehiko convert succeeds", ok, &err);
     c.check("it says the project was converted and how many saves it kept", err.contains(CONVERTED) && err.contains("kept its 4 saved versions"), &err);
-    c.check("the conversion note goes to messages, not to the command's output", !out.contains(CONVERTED), &out);
+    let (_, out, _) = e.run_split("me", "p", &["log"]);
     let lines: Vec<&str> = out.lines().collect();
     c.check("main's saves are listed, newest first", lines.len() == 3 && lines[0].contains("on main") && lines[1].contains("second") && lines[2].contains("first"), &out);
     c.check("the project uses the new format", e.exists("p/.ehiko/format") && !e.exists("p/.ehiko/keyring"), "");
@@ -130,6 +130,7 @@ fn opens(name: &str) {
     c.section(&format!("{name}: stopping the combine instead"));
     let e = Env::new(&format!("old-{name}-abort"));
     place(&e, name, "me", "p");
+    e.run("me", "p", &["convert"]);
     let o = e.run("me", "p", &["combine", "--abort"]);
     c.check("the combine can be stopped", o.contains("combine aborted"), &o);
     c.check("the files go back to main", e.read("p/a.txt") == "main\n" && !e.exists("p/f.txt"), "");
@@ -142,6 +143,7 @@ fn opens(name: &str) {
     c.section(&format!("{name}: undo history from the old version"));
     let e = Env::new(&format!("old-{name}-undo"));
     place(&e, name, "me", "p");
+    e.run("me", "p", &["convert"]);
     let o = e.run("me", "p", &["undo"]);
     c.check("undo knows the old version's last step", o.contains("undid: combine feature"), &o);
     let o = e.run("me", "p", &["status"]);
@@ -163,29 +165,56 @@ fn opens_projects_from_0_12() {
 }
 
 #[test]
-fn any_command_can_be_the_first() {
+fn you_choose_whether_to_convert() {
     let mut c = Checks::new();
+    c.section("commands that aren't in a terminal explain the choice and change nothing");
     let cases: &[(&str, &[&str])] = &[
         ("p", &["changes"]),
         ("p", &["status"]),
         ("p", &["ideas"]),
         ("p", &["history"]),
+        ("p", &["save", "x"]),
         ("p/sub", &["changes"]),
         ("p", &["api", "state", "--offline"]),
     ];
-    for (i, (cwd, args)) in cases.iter().enumerate() {
-        let e = Env::new(&format!("old-first-{i}"));
-        place(&e, "old-0.12", "me", "p");
+    let e = Env::new("old-choice");
+    place(&e, "old-0.12", "me", "p");
+    for (cwd, args) in cases {
         let (ok, out, err) = e.run_split("me", cwd, args);
         let what = format!("ehiko {} in {cwd}", args.join(" "));
-        c.check(&format!("{what} succeeds"), ok, &format!("{out}{err}"));
-        c.check(&format!("{what} converts first"), err.contains(CONVERTED) && e.exists("p/.ehiko/format"), &err);
-        if args[0] == "api" {
-            let t = out.trim();
-            c.check("the VS Code extension still gets clean data", t.starts_with('{') && t.ends_with('}') && !t.contains(CONVERTED), &out);
-            c.check("and sees the combine in progress", t.contains("\"merging\"") && !t.contains("\"merging\":null"), &out);
-        }
+        c.check(&format!("{what} stops"), !ok && out.trim().is_empty(), &format!("{out}{err}"));
+        c.check(&format!("{what} gives the message the VS Code extension looks for"), err.contains("0.14 or older") && err.contains("ehiko convert") && err.contains("ehiko start"), &err);
+        c.check(&format!("{what} changes nothing"), untouched(&e, "p"), "");
     }
+    let o = e.run("me", "p", &["start"]);
+    c.check("ehiko start in an old project points to ehiko convert", o.contains("0.14 or older") && o.contains("ehiko convert"), &o);
+    c.check("and changes nothing", untouched(&e, "p"), "");
+
+    c.section("in a terminal, Ehiko asks");
+    let o = e.run_input("me", "p", &["status"], &[("EHIKO_INTERACTIVE", "1")], "no\n");
+    c.check("it explains and asks before converting", o.contains("Convert it now?") && o.contains("doesn't encrypt files"), &o);
+    c.check("no keeps the project as it is", o.contains("nothing was changed") && untouched(&e, "p"), &o);
+    let o = e.run_input("me", "p", &["status"], &[("EHIKO_INTERACTIVE", "1")], "\n");
+    c.check("an empty answer counts as no", o.contains("nothing was changed") && untouched(&e, "p"), &o);
+    let o = e.run_input("me", "p", &["status"], &[("EHIKO_INTERACTIVE", "1")], "yes\n");
+    c.check("yes converts it", o.contains(CONVERTED) && e.exists("p/.ehiko/format"), &o);
+    c.check("and then runs the command", o.contains("combining feature"), &o);
+    let o = e.run_input("me", "p", &["status"], &[("EHIKO_INTERACTIVE", "1")], "");
+    c.check("it doesn't ask again", !o.contains("Convert it now?") && o.contains("combining feature"), &o);
+
+    c.section("ehiko convert");
+    let e = Env::new("old-convert-cmd");
+    place(&e, "old-0.12", "me", "p");
+    let (ok, _, err) = e.run_split("me", "p/sub", &["convert"]);
+    c.check("works from a folder inside the project", ok && err.contains(CONVERTED), &err);
+    let (ok, out, _) = e.run_split("me", "p", &["convert"]);
+    c.check("a second time says there's nothing to convert", ok && out.contains("already uses the new format"), &out);
+    let (_, out, _) = e.run_split("me", "p", &["api", "state", "--offline"]);
+    let t = out.trim();
+    c.check("afterwards the VS Code extension gets clean data", t.starts_with('{') && t.ends_with('}'), &out);
+    c.check("and sees the combine in progress", t.contains("\"merging\"") && !t.contains("\"merging\":null"), &out);
+    let o = e.run("me", ".", &["convert"]);
+    c.check("outside a project it says so", o.contains("not inside an Ehiko project"), &o);
     c.finish();
 }
 
@@ -196,11 +225,11 @@ fn another_identity_leaves_it_alone() {
     e.write("mine/a.txt", "x\n");
     e.run("bob", "mine", &["start", "--account", "bob"]);
     place(&e, "old-0.12", "", "p");
-    let (ok, _, err) = e.run_split("bob", "p", &["log"]);
+    let (ok, _, err) = e.run_split("bob", "p", &["convert"]);
     c.check("it fails", !ok, &err);
     c.check("and explains the project belongs to another identity", err.contains("different identity") && err.contains("'bob'"), &err);
     c.check("and changes nothing", untouched(&e, "p"), "");
-    let (ok, _, err) = e.run_split("nobody", "p", &["log"]);
+    let (ok, _, err) = e.run_split("nobody", "p", &["convert"]);
     c.check("with no identity at all it asks for one first", !ok && err.contains("no Ehiko identity"), &err);
     c.check("and changes nothing", untouched(&e, "p"), "");
     c.finish();
@@ -220,7 +249,7 @@ fn damaged_old_projects_change_nothing() {
         let mid = bad.len() / 2;
         bad[mid] ^= 1;
         fs::write(piece, &bad).unwrap();
-        let (ok, _, err) = e.run_split("me", "p", &["log"]);
+        let (ok, _, err) = e.run_split("me", "p", &["convert"]);
         if ok {
             c.check(&format!("piece {i} is only in the undo history, and the saves still convert"), err.contains("kept its 4 saved versions"), &err);
             fs::remove_dir_all(e.path("p/.ehiko")).unwrap();
@@ -237,12 +266,12 @@ fn damaged_old_projects_change_nothing() {
     let piece = &pieces[pieces.len() / 2];
     let good = fs::read(piece).unwrap();
     fs::remove_file(piece).unwrap();
-    let (ok, _, err) = e.run_split("me", "p", &["log"]);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("a missing piece is caught", !ok && err.contains("missing a saved piece"), &err);
     c.check("and says how to start over", err.contains("ehiko start") && err.contains("Nothing was changed"), &err);
     c.check("and changes nothing", untouched(&e, "p"), "");
     fs::write(piece, good).unwrap();
-    let (ok, _, err) = e.run_split("me", "p", &["log"]);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("once the piece is back, the conversion works", ok && err.contains(CONVERTED), &err);
     let e = Env::new("old-damaged-state");
     place(&e, "old-0.12", "me", "p");
@@ -250,7 +279,7 @@ fn damaged_old_projects_change_nothing() {
     let last = st.len() - 1;
     st[last] ^= 1;
     fs::write(e.path("p/.ehiko/state"), st).unwrap();
-    let (ok, _, err) = e.run_split("me", "p", &["log"]);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("a damaged state file is caught", !ok && err.contains("state"), &err);
     c.check("and changes nothing", untouched(&e, "p"), "");
     c.finish();
@@ -261,11 +290,12 @@ fn programs_opening_it_at_once_convert_it_once() {
     let mut c = Checks::new();
     let e = Env::new("old-together");
     place(&e, "old-0.12", "me", "p");
-    let kids: Vec<_> = (0..4).map(|_| e.spawn_piped("me", "p", &["log"])).collect();
+    let kids: Vec<_> = (0..4).map(|_| e.spawn_piped("me", "p", &["convert"])).collect();
     let outs: Vec<_> = kids.into_iter().map(|k| k.wait_with_output().unwrap()).collect();
     for (i, o) in outs.iter().enumerate() {
         c.check(&format!("program {i} succeeds"), o.status.success(), &String::from_utf8_lossy(&o.stderr));
-        c.check(&format!("program {i} lists main's saves"), String::from_utf8_lossy(&o.stdout).lines().count() == 3, &String::from_utf8_lossy(&o.stdout));
+        let said = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        c.check(&format!("program {i} either converts or finds it already done"), said.contains(CONVERTED) || said.contains("already uses the new format"), &said);
     }
     let converted = outs.iter().filter(|o| String::from_utf8_lossy(&o.stderr).contains(CONVERTED)).count();
     c.check("only one of them converts", converted == 1, &converted.to_string());
@@ -276,13 +306,58 @@ fn programs_opening_it_at_once_convert_it_once() {
     place(&e, "old-0.12", "me", "p");
     fs::create_dir(e.path("p/.ehiko-converting")).unwrap();
     let start = Instant::now();
-    let mut kid = e.spawn_piped("me", "p", &["log"]);
+    let mut kid = e.spawn_piped("me", "p", &["convert"]);
     std::thread::sleep(Duration::from_millis(1500));
     c.check("it waits while another program holds the lock", kid.try_wait().unwrap().is_none(), "");
     fs::remove_dir(e.path("p/.ehiko-converting")).unwrap();
     let o = kid.wait_with_output().unwrap();
     c.check("and goes on once the lock is gone", o.status.success() && String::from_utf8_lossy(&o.stderr).contains(CONVERTED), &String::from_utf8_lossy(&o.stderr));
     c.check("without waiting much longer", start.elapsed() < Duration::from_secs(10), "");
+    c.finish();
+}
+
+#[test]
+fn a_program_starting_between_the_two_folder_moves_waits() {
+    let mut c = Checks::new();
+    let e = Env::new("old-mid-swap");
+    place(&e, "old-0.12", "me", "p");
+    e.run("me", "p", &["convert"]);
+    fs::rename(e.path("p/.ehiko"), e.path("p/.ehiko-converting")).unwrap();
+    let mut kid = e.spawn_piped("me", "p", &["log"]);
+    std::thread::sleep(Duration::from_millis(1500));
+    c.check("it waits instead of saying there's no project", kid.try_wait().unwrap().is_none(), "");
+    fs::rename(e.path("p/.ehiko-converting"), e.path("p/.ehiko")).unwrap();
+    let o = kid.wait_with_output().unwrap();
+    c.check("and opens the converted project once it's in place", o.status.success() && String::from_utf8_lossy(&o.stdout).lines().count() == 3, &format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)));
+    c.finish();
+}
+
+#[cfg(unix)]
+fn age(p: &Path) {
+    let past = std::time::SystemTime::now() - Duration::from_secs(60);
+    for e in fs::read_dir(p).unwrap().flatten() {
+        if e.path().is_file() {
+            fs::File::open(e.path()).unwrap().set_modified(past).unwrap();
+        }
+    }
+    fs::File::open(p).unwrap().set_modified(past).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_conversion_stopped_between_the_two_folder_moves_is_finished() {
+    let mut c = Checks::new();
+    let e = Env::new("old-stopped-swap");
+    place(&e, "old-0.12", "me", "p");
+    e.run("me", "p", &["convert"]);
+    fs::rename(e.path("p/.ehiko"), e.path("p/.ehiko-converting")).unwrap();
+    age(&e.path("p/.ehiko-converting"));
+    let start = Instant::now();
+    let (ok, out, err) = e.run_split("me", "p", &["log"]);
+    c.check("the next command finishes moving the converted copy in", ok && out.lines().count() == 3, &format!("{out}{err}"));
+    c.check("without a long wait", start.elapsed() < Duration::from_secs(5), "");
+    c.check("and leaves no lock", !e.exists("p/.ehiko-converting") && e.exists("p/.ehiko/format"), "");
+    c.check("the old copy is still kept", e.exists("p/.ehiko-unused-old/keyring"), "");
     c.finish();
 }
 
@@ -299,7 +374,7 @@ fn an_abandoned_lock_is_cleared() {
     fs::File::open(lock.join("alive")).unwrap().set_modified(past).unwrap();
     fs::File::open(&lock).unwrap().set_modified(past).unwrap();
     let start = Instant::now();
-    let (ok, _, err) = e.run_split("me", "p", &["log"]);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("a lock left by a crashed program doesn't block", ok && err.contains(CONVERTED), &err);
     c.check("and doesn't make it wait", start.elapsed() < Duration::from_secs(5), "");
     c.check("and is cleaned up", !e.exists("p/.ehiko-converting"), "");
@@ -312,7 +387,7 @@ fn an_earlier_old_copy_is_kept() {
     let e = Env::new("old-twice");
     place(&e, "old-0.12", "me", "p");
     e.write("p/.ehiko-unused-old/note.txt", "earlier\n");
-    let (ok, _, err) = e.run_split("me", "p", &["log"]);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("it converts", ok, &err);
     c.check("it picks a new name for the old copy", err.contains(".ehiko-unused-old-2") && e.exists("p/.ehiko-unused-old-2/keyring"), &err);
     c.check("and leaves the earlier folder alone", e.read("p/.ehiko-unused-old/note.txt") == "earlier\n", "");
@@ -327,13 +402,13 @@ fn old_team_projects_say_how_to_reconnect() {
     let e = Env::new("old-team");
     place(&e, "old-0.12", "me", "p");
     fs::write(e.path("p/.ehiko/remote"), b"old").unwrap();
-    let (ok, _, err) = e.run_split("me", "p", &["log"]);
+    let (ok, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("it converts the local history", ok && err.contains(CONVERTED), &err);
     c.check("and says to invite the team again", err.contains("team link can't be carried over") && err.contains("ehiko invite"), &err);
     c.check("the old team files stay in the old copy", e.exists("p/.ehiko-unused-old/remote") && !e.exists("p/.ehiko/remote"), "");
     let e = Env::new("old-solo");
     place(&e, "old-0.12", "me", "p");
-    let (_, _, err) = e.run_split("me", "p", &["log"]);
+    let (_, _, err) = e.run_split("me", "p", &["convert"]);
     c.check("a project without a team says nothing about one", !err.contains("team link"), &err);
     c.finish();
 }
@@ -347,6 +422,8 @@ fn new_projects_are_left_as_they_are() {
     e.run("me", "p", &["save", "one"]);
     let (ok, _, err) = e.run_split("me", "p", &["log"]);
     c.check("a project from this version opens without converting", ok && !err.contains(CONVERTED), &err);
+    let o = e.run("me", "p", &["convert"]);
+    c.check("ehiko convert says there's nothing to do", o.contains("already uses the new format"), &o);
     c.check("and gets no old copy", !e.exists("p/.ehiko-unused-old") && !e.exists("p/.ehiko/keyring"), "");
     c.finish();
 }
