@@ -74,7 +74,7 @@ fn report(rep: &UpdateReport) {
         println!("  (automatic) {d}");
     }
     for (h, e) in &rep.invalid {
-        println!("  #{h}  IGNORED: {e}");
+        println!("  #{h} IGNORED: {e}");
     }
     if let Some(m) = rep.caught_up {
         println!("caught up: main is now {}", vshort(&m));
@@ -234,7 +234,7 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
         }
         "resolve" => {
             let mut r = open_repo()?;
-            let id = a.arg(0, "comment id (like c:1a2b3c4d from  ehiko review)")?;
+            let id = a.arg(0, "comment id (like c:1a2b3c4d from ehiko review)")?;
             let reopen = a.has("--reopen");
             let s = client::resolve_comment(&mut r, id, reopen)?;
             submitted(&s, if reopen { "reopened the comment" } else { "marked the comment resolved" });
@@ -265,8 +265,8 @@ pub fn run(cmd: &str, a: &Args) -> Result<()> {
         "ai" => crate::ai::run(a)?,
         other if ["ui", "gui", "web", "browser"].contains(&other) => bail!("Ehiko works in the terminal and has no browser page. For buttons and panels, install the Ehiko extension in VS Code. All commands: ehiko help"),
         other => match crate::guide::suggest(other) {
-            Some(c) => bail!("unknown command '{other}' — did you mean  ehiko {c} ?  (all commands: ehiko help)"),
-            None => bail!("unknown command '{other}' — try `ehiko help`, or ask:  ehiko ask \"what I want to do\""),
+            Some(c) => bail!("unknown command '{other}' — did you mean ehiko {c} ? (all commands: ehiko help)"),
+            None => bail!("unknown command '{other}' — try `ehiko help`, or ask: ehiko ask \"what I want to do\""),
         },
     }
     Ok(())
@@ -281,7 +281,7 @@ fn print_needs(r: &Repo, v: &View, p: &client::Proposal) -> Result<()> {
         println!("  needs {need} approval{} from {g} — has {}", if *need == 1 { "" } else { "s" }, ev.counts.get(g).unwrap_or(&0));
     }
     if ev.stale {
-        println!("  main has changed since this was proposed: the author runs  ehiko move server/main  and  ehiko propose  again");
+        println!("  main has changed since this was proposed: the author runs ehiko move server/main and ehiko propose again");
     }
     Ok(())
 }

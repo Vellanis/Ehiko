@@ -131,7 +131,7 @@ pub fn uninstall(a: &Args) -> Result<()> {
         if !crate::guide::interactive() {
             bail!("nothing was removed. Add --yes to uninstall");
         }
-        if crate::guide::ask("Type  uninstall  to go ahead: ")? != "uninstall" {
+        if crate::guide::ask("Type uninstall to go ahead: ")? != "uninstall" {
             println!("nothing was removed");
             return Ok(());
         }
@@ -158,7 +158,7 @@ pub fn uninstall(a: &Args) -> Result<()> {
             remove_later(&p)?;
             println!("removed {}", display_path(&p));
         }
-        Some(Program::Cargo) => println!("the program was installed with Cargo. Remove it with  cargo uninstall ehiko"),
+        Some(Program::Cargo) => println!("the program was installed with Cargo. Remove it with cargo uninstall ehiko"),
         Some(Program::Extension(p)) => println!("the program at {} belongs to the VS Code extension, so it stays", display_path(&p)),
         Some(Program::Other(p)) => println!("the program at {} was installed another way. Remove it with the tool you installed it with, or delete the file", display_path(&p)),
         None => {}

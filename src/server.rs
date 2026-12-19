@@ -533,7 +533,7 @@ impl Server {
                 Ok(Resp::Tokens { evaluated: evaluated.iter().map(|p| p.compress()).collect(), c: c.to_bytes(), z: z.to_bytes() })
             }
             Req::Mesh { .. } => bail!("peer messages are handled by the peer network"),
-            Req::Model { .. } => bail!("this computer hosts the team; shared AI models are served by  ehiko ai share"),
+            Req::Model { .. } => bail!("this computer hosts the team; shared AI models are served by ehiko ai share"),
             Req::Head => {
                 let h = g.state.height;
                 drop(g);

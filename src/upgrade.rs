@@ -121,7 +121,7 @@ pub fn run(a: &Args) -> Result<()> {
         bail!("ehiko {} is out, but there's no build for {plat} in it", m.version);
     };
     if a.has("--check") {
-        println!("ehiko {} is available (you have {VERSION}) — install it with  ehiko upgrade", m.version);
+        println!("ehiko {} is available (you have {VERSION}) — install it with ehiko upgrade", m.version);
         return Ok(());
     }
     let exe: PathBuf = match std::env::var("EHIKO_UPGRADE_TARGET") {

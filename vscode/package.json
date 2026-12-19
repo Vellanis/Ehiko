@@ -2,7 +2,7 @@
   "name": "ehiko",
   "displayName": "Ehiko",
   "description": "Code hosting and anonymous code review for teams, inside VS Code.",
-  "version": "0.16.6",
+  "version": "0.16.7",
   "publisher": "Vellanis",
   "license": "AGPL-3.0-only",
   "repository": {

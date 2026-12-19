@@ -93,6 +93,6 @@ fn agents_take_part_like_members() {
     let o = e.run("alice", "alice", &["agent", "remove", "reviewer"]);
     c.check("remove takes it off this computer and says how to take it out of the team", o.contains("removed reviewer") && o.contains("admin remove reviewer") && !e.exists("alice-home/agents/reviewer"), &o);
     let o = e.run("alice", "alice", &["agent"]);
-    c.check("plain  ehiko agent  explains the jobs", o.contains("team members that an AI model runs") && o.contains("fix"), &o);
+    c.check("plain ehiko agent explains the jobs", o.contains("team members that an AI model runs") && o.contains("fix"), &o);
     c.finish();
 }

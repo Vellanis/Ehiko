@@ -255,57 +255,90 @@ fn aside_name(root: &Path) -> PathBuf {
     p
 }
 
+const OTHER: &str = "this project was made with another Ehiko identity than the one on this computer now";
+
+fn open_with(sealed: &[u8], id: &Identity) -> Option<Vec<u8>> {
+    seal::open_any(&id.secret(), &id.kem_secret(), b"ehiko keyring", sealed).ok()
+}
+
+fn from_words(sealed: &[u8], w: &str) -> Result<Vec<u8>> {
+    let (seed, _) = crate::identity::recovery_from(w).map_err(|e| err!("{}", e.0))?;
+    open_with(sealed, &Identity::from_seed("old", &seed)).ok_or_else(|| err!("that belongs to a different identity than the one that made this project"))
+}
+
+fn unlock(sealed: &[u8], id: &Identity, words: Option<&str>) -> Result<Vec<u8>> {
+    if let Some(kb) = open_with(sealed, id) {
+        return Ok(kb);
+    }
+    if let Some(w) = words {
+        return from_words(sealed, w);
+    }
+    if !crate::guide::interactive() {
+        bail!("{OTHER}. If you have that identity's recovery words, recovery password or identity key, run ehiko convert --words \"...\". Otherwise delete the .ehiko folder in the project and run ehiko start again; your files stay, but the old history is lost");
+    }
+    eprintln!("{OTHER}. Its recovery words, recovery password or identity key (the code older versions showed with ehiko recovery-code) can open the old history. Your identity on this computer stays as it is.");
+    for _ in 0..3 {
+        let w = crate::netcli::hidden_line("recovery words, recovery password or identity key of that identity (Enter to stop): ")?;
+        if w.trim().is_empty() {
+            break;
+        }
+        match from_words(sealed, &w) {
+            Ok(kb) => return Ok(kb),
+            Err(e) => eprintln!("{}", e.0),
+        }
+    }
+    bail!("nothing was changed. To start over without the old history, delete the .ehiko folder in the project and run ehiko start again; your files stay")
+}
+
 const OLD: &str = "this project was made by ehiko 0.14 or older";
 
 pub fn offer(root: &Path, id: &Identity) -> Result<()> {
     if !crate::guide::interactive() {
-        bail!("{OLD}. To keep its history, run  ehiko convert. To start over without it, delete the .ehiko folder in the project and run  ehiko start  again; your files stay");
+        bail!("{OLD}. To keep its history, run ehiko convert. To start over without it, delete the .ehiko folder in the project and run ehiko start again; your files stay");
     }
     eprintln!("{OLD}. Ehiko can convert it to the new format, which doesn't encrypt files, and keep its saved versions.");
     let a = crate::guide::ask("Convert it now? (yes/no) ")?.to_lowercase();
     if a == "y" || a == "yes" {
-        convert(root, id)?;
+        convert(root, id, None)?;
         return Ok(());
     }
-    bail!("nothing was changed. Run  ehiko convert  when you want to keep its history in the new format")
+    bail!("nothing was changed. Run ehiko convert when you want to keep its history in the new format")
 }
 
-pub fn convert_cmd(_a: &crate::cli::Args) -> Result<()> {
+pub fn convert_cmd(a: &crate::cli::Args) -> Result<()> {
     let root = crate::repo::find_root(&crate::cli::cwd())?;
     if !is_old(&root.join(DOT)) {
         println!("this project already uses the new format, so there's nothing to convert");
         return Ok(());
     }
     let id = crate::identity::load()?;
-    if !convert(&root, &id)? {
+    if !convert(&root, &id, a.get("--words"))? {
         println!("this project already uses the new format, so there's nothing to convert");
     }
     Ok(())
 }
 
-pub fn convert(root: &Path, id: &Identity) -> Result<bool> {
+pub fn convert(root: &Path, id: &Identity, words: Option<&str>) -> Result<bool> {
     let dot = root.join(DOT);
+    if !is_old(&dot) {
+        return Ok(false);
+    }
+    let sealed = fs::read(dot.join("keyring")).map_err(|_| err!("can't read the old project's key file"))?;
+    let kb = unlock(&sealed, id, words)?;
     let work = take_lock(root)?;
     if !is_old(&dot) {
         let _ = fs::remove_dir_all(&work);
         return Ok(false);
     }
-    let r = convert_locked(root, &dot, &work, id);
+    let r = convert_locked(root, &dot, &work, &kb);
     if r.is_err() {
         let _ = fs::remove_dir_all(&work);
     }
     r.map(|_| true)
 }
 
-fn convert_locked(root: &Path, dot: &Path, work: &Path, id: &Identity) -> Result<()> {
-    let sealed = fs::read(dot.join("keyring")).map_err(|_| err!("can't read the old project's key file"))?;
-    let kb = seal::open_any(&id.secret(), &id.kem_secret(), b"ehiko keyring", &sealed).map_err(|_| {
-        err!(
-            "this project was made by an older ehiko under a different identity than '{}', so it can't be converted here. Sign in with that identity, or delete the .ehiko folder in the project and run  ehiko start  again; your files stay",
-            id.account
-        )
-    })?;
-    let keys = Keys::decode(&kb)?;
+fn convert_locked(root: &Path, dot: &Path, work: &Path, kb: &[u8]) -> Result<()> {
+    let keys = Keys::decode(kb)?;
     let state = State::decode(&keys.local(dot, "state")?.ok_or_else(|| err!("the old project has no state file"))?)?;
     let ops = match keys.local(dot, "oplog")? {
         Some(b) => crate::repo::dec_ops(&b).unwrap_or_default(),
@@ -339,7 +372,7 @@ fn convert_locked(root: &Path, dot: &Path, work: &Path, id: &Identity) -> Result
     let (count, team) = match result {
         Ok(r) => r,
         Err(e) => {
-            bail!("can't convert this project from the old format: {e}. Nothing was changed. To start over without the old history, delete the .ehiko folder in the project and run  ehiko start  again; your files stay");
+            bail!("can't convert this project from the old format: {e}. Nothing was changed. To start over without the old history, delete the .ehiko folder in the project and run ehiko start again; your files stay");
         }
     };
     let aside = aside_name(root);
@@ -355,7 +388,7 @@ fn convert_locked(root: &Path, dot: &Path, work: &Path, id: &Identity) -> Result
     let s = if count == 1 { "" } else { "s" };
     eprintln!("converted this project from the old ehiko format and kept its {count} saved version{s}. The old copy is in {name}; delete that folder once your project looks right");
     if team {
-        eprintln!("the old team link can't be carried over. To work with others again, run  ehiko invite");
+        eprintln!("the old team link can't be carried over. To work with others again, run ehiko invite");
     }
     Ok(())
 }

@@ -50,7 +50,7 @@ pub fn host(a: &Args) -> Result<()> {
         return Ok(());
     }
     if a.has("--background") {
-        let root = crate::repo::find_root(&cwd()).map_err(|_| err!("--background works inside a project; for a dedicated server, run  ehiko host --data DIR  under a service manager"))?;
+        let root = crate::repo::find_root(&cwd()).map_err(|_| err!("--background works inside a project; for a dedicated server, run ehiko host --data DIR under a service manager"))?;
         let mut extra = Vec::new();
         for f in ["--relay", "--block-ms", "--public"] {
             if let Some(v) = a.get(f) {
@@ -60,8 +60,8 @@ pub fn host(a: &Args) -> Result<()> {
         }
         let addr = crate::guide::host_background(&root, &extra)?;
         println!("hosting in the background at {addr}");
-        println!("log: {}   stop:  ehiko host --stop", display_path(&root.join(".ehiko").join("host.log")));
-        println!("invite teammates:  ehiko invite");
+        println!("log: {} stop: ehiko host --stop", display_path(&root.join(".ehiko").join("host.log")));
+        println!("invite teammates: ehiko invite");
         return Ok(());
     }
     let listen = a.get("--listen").unwrap_or("0.0.0.0:7070").to_string();
@@ -122,7 +122,7 @@ fn account_name(a: &Args, existing: Option<&Identity>) -> Result<String> {
         return Ok(n);
     }
     if !crate::guide::interactive() {
-        bail!("Ehiko needs your name on the team. Run this in a terminal, or add  --account NAME");
+        bail!("Ehiko needs your name on the team. Run this in a terminal, or add --account NAME");
     }
     let guess: String = ["USER", "USERNAME"].iter().filter_map(|v| std::env::var(v).ok()).next().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
     if guess.is_empty() {
@@ -149,7 +149,7 @@ fn show_recovery(id: &Identity) {
                 }
             }
         }
-        println!("when it's stored safely, run  ehiko recovery-code --saved  to stop the reminders");
+        println!("when it's stored safely, run ehiko recovery-code --saved to stop the reminders");
     } else {
         println!("recovery words not shown because output is going to a file or another program — run `ehiko recovery-code` in a terminal to see them");
     }
@@ -216,8 +216,8 @@ pub fn join(a: &Args) -> Result<()> {
     }
     let id = identity::load()?;
     if a.has("--no-wait") {
-        println!("next: someone who manages the team runs  ehiko admit {account}");
-        println!("then run this again:  ehiko join {invite}");
+        println!("next: someone who manages the team runs ehiko admit {account}");
+        println!("then run this again: ehiko join {invite}");
         return Ok(());
     }
     println!("waiting for the team to let you in — ask someone who manages the team to run:\n  ehiko admit {account}");
@@ -267,7 +267,7 @@ fn arrive(a: &Args, addr: &str, key: [u8; 32], org_name: &str, relay: Option<Str
     };
     let r = client::copy(addr, relay.as_deref(), &dir)?;
     println!("you're in! the project is in {}", display_path(&r.root));
-    println!("next:  cd {}   then just run  ehiko  to see what to do", display_path(&r.root));
+    println!("next: cd {} then just run ehiko to see what to do", display_path(&r.root));
     Ok(())
 }
 
@@ -300,12 +300,12 @@ fn found(a: &Args, invite: &str, addr: &str, key: [u8; 32], relay: Option<String
     client::save_remote(&r, &Remote { server: addr.into(), relay, server_pub: key, candidate: None })?;
     client::update(&mut r)?;
     if client::reveal_by_majority(&mut r).unwrap_or(false) {
-        println!("revealing who wrote an anonymous entry takes a majority vote of all members (change with  ehiko settings auditors)");
+        println!("revealing who wrote an anonymous entry takes a majority vote of all members (change with ehiko settings auditors)");
     }
     if r.state.head.is_none() {
         let c = crate::ops::changes(&r)?;
         if c.added.is_empty() {
-            println!("the project is empty — add files, then  ehiko save \"first version\"");
+            println!("the project is empty — add files, then ehiko save \"first version\"");
             if !QUIET_FOUND.load(std::sync::atomic::Ordering::SeqCst) {
                 println!("\nteammates join with:\n  ehiko join {invite}");
             }
@@ -400,9 +400,9 @@ pub fn votes(_a: &Args) -> Result<()> {
         return Ok(());
     }
     for (i, (_, op, n)) in list.iter().enumerate() {
-        println!("  {}. {}  ({n}/{})", i + 1, op.describe(), v.org.admin_threshold);
+        println!("  {}. {} ({n}/{})", i + 1, op.describe(), v.org.admin_threshold);
     }
-    println!("vote with:  ehiko vote NUMBER");
+    println!("vote with: ehiko vote NUMBER");
     Ok(())
 }
 
@@ -425,8 +425,8 @@ const TEAM_SETTINGS: &[(&str, &str)] = &[
     ("unmask-needs", "how many must agree (with majority: more than half of all members)"),
     ("host", "which computer orders the team's messages (HOST:PORT/KEY)"),
     ("ordering", "host: the host orders blocks · validators: vote holders agree, host is the fallback"),
-    ("backup-hosts", "computers that take over if the host stays offline (HOST:PORT/KEY,…  --after 10m)"),
-    ("ai-model", "the AI model the team agreed on (anyone can still pick their own with  ehiko ai use)"),
+    ("backup-hosts", "computers that take over if the host stays offline (HOST:PORT/KEY,… --after 10m)"),
+    ("ai-model", "the AI model the team agreed on (anyone can still pick their own with ehiko ai use)"),
 ];
 
 pub fn settings(a: &Args) -> Result<()> {
@@ -441,22 +441,22 @@ pub fn settings(a: &Args) -> Result<()> {
         };
         println!("team settings — changing one takes {} from {}", plural(v.org.admin_threshold as usize, "vote"), group_label(&v.org.gov_group()));
         let host = if v.org.host == rem.server_pub { rem.server.clone() } else { v.org.host_address.clone() };
-        let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host}  (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }, if v.org.backup_hosts.is_empty() { "none".into() } else { format!("{} after {}", v.org.backup_hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), crate::chain::describe_wait(v.org.backup_after_secs)) }, if v.org.team_model.is_empty() { "none".into() } else { v.org.team_model.clone() }];
+        let vals = [v.org.gov_group(), v.org.admin_threshold.to_string(), auditors.0, auditors.1.to_string(), format!("{host} (key {})", &hex(&v.org.host)[..16]), if v.org.consensus { "validators".into() } else { "host".into() }, if v.org.backup_hosts.is_empty() { "none".into() } else { format!("{} after {}", v.org.backup_hosts.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(", "), crate::chain::describe_wait(v.org.backup_after_secs)) }, if v.org.team_model.is_empty() { "none".into() } else { v.org.team_model.clone() }];
         for ((k, help), val) in TEAM_SETTINGS.iter().zip(vals.iter()) {
             println!("  {k:<14} {val:<28} {help}");
         }
         println!("\nyour settings (this computer only)");
         println!("  {:<14} {:<28} {}", "relay", rem.relay.clone().unwrap_or_else(|| "off".into()), "connect to the host through this relay");
-        println!("  {:<14} {:<28} {}", "model", crate::ai::models::pick(None, Some(&v.org.team_model)).label(), "the AI model you use (change with  ehiko ai use NAME)");
+        println!("  {:<14} {:<28} {}", "model", crate::ai::models::pick(None, Some(&v.org.team_model)).label(), "the AI model you use (change with ehiko ai use NAME)");
         let me = v.org.account_of(&r.id.public()).map(|s| s.to_string()).unwrap_or_default();
         let vote = match client::where_is_my_vote(&r, &v) {
             Some(t) if t == me => "you keep it".to_string(),
             Some(t) => format!("delegated to {t}"),
             None => "not confirmed yet".to_string(),
         };
-        println!("  {:<14} {:<28} {}", "vote", vote, "change with  ehiko delegate NAME  or  ehiko delegate me");
-        println!("  {:<14} {:<28} {}", "login", "password or file", "set a password on a host with  ehiko password, or keep your recovery password or recovery words");
-        println!("\nchange one with:  ehiko settings NAME VALUE");
+        println!("  {:<14} {:<28} {}", "vote", vote, "change with ehiko delegate NAME or ehiko delegate me");
+        println!("  {:<14} {:<28} {}", "login", "password or file", "set a password on a host with ehiko password, or keep your recovery password or recovery words");
+        println!("\nchange one with: ehiko settings NAME VALUE");
         return Ok(());
     };
     let value = a.pos.get(1).map(|s| s.as_str()).ok_or_else(|| err!("give a value: ehiko settings {name} VALUE"))?;
@@ -480,7 +480,7 @@ pub fn settings(a: &Args) -> Result<()> {
                 return Ok(());
             }
             if !v.org.consensus {
-                bail!("first let validators agree on blocks:  ehiko settings ordering validators  (each member who holds votes keeps  ehiko validate --background  running)");
+                bail!("first let validators agree on blocks: ehiko settings ordering validators (each member who holds votes keeps ehiko validate --background running)");
             }
             return vote_on(&mut r, &v, GovOp::MoveHost { pubkey: [0u8; 32], address: String::new() });
         }
@@ -526,7 +526,7 @@ pub fn settings(a: &Args) -> Result<()> {
             GovOp::SetBackupHosts { hosts, after_secs: after }
         }
         "ai-model" => GovOp::SetTeamModel { name: if value == "none" || value == "off" { String::new() } else { value.to_string() } },
-        "unmask-needs" if v.org.reveal_majority => bail!("revealing takes a majority vote of all members. To choose a number, name the auditors first:  ehiko settings auditors NAME,NAME"),
+        "unmask-needs" if v.org.reveal_majority => bail!("revealing takes a majority vote of all members. To choose a number, name the auditors first: ehiko settings auditors NAME,NAME"),
         "unmask-needs" => {
             let accounts = v.org.audit_round().map(|x| x.accounts.clone()).ok_or_else(|| err!("set auditors first"))?;
             GovOp::SetAuditors { accounts, threshold: num()? }
@@ -548,7 +548,7 @@ pub fn propose(_a: &Args) -> Result<()> {
                 for (g, need) in &ev.requirements.approvals {
                     println!("  needs {} from {g} — has {}", plural(*need as usize, "approval"), ev.counts.get(g).unwrap_or(&0));
                 }
-                println!("teammates approve it with:  ehiko approve {}", n + 1);
+                println!("teammates approve it with: ehiko approve {}", n + 1);
             } else if v.main == Some(head) {
                 println!("  it needed no approvals — main is now {}", vshort(&head));
             }
@@ -581,7 +581,7 @@ pub fn sync(_a: &Args) -> Result<()> {
         }
     } else if let (Some(h), Some(m)) = (head, v.main) {
         if h != m && !r.is_ancestor(&h, &m)? {
-            println!("you have work on main that the team doesn't have yet — run  ehiko share  to send it for review");
+            println!("you have work on main that the team doesn't have yet — run ehiko share to send it for review");
         } else {
             println!("everything is in sync");
         }
@@ -617,10 +617,10 @@ pub fn status() -> Result<()> {
     };
     if crate::guide::recovery_reminder_needed() {
         if crate::guide::old_words_confirmed() {
-            println!("! recovery words now have 26 words with a stronger check against typos. If you wrote down 24 words, write down the new list:  ehiko recovery-code");
-            println!("  If you use a recovery password, you don't need the words:  ehiko recovery-code --password  hides this\n");
+            println!("! recovery words now have 26 words with a stronger check against typos. If you wrote down 24 words, write down the new list: ehiko recovery-code");
+            println!("  If you use a recovery password, you don't need the words: ehiko recovery-code --password hides this\n");
         } else {
-            println!("! keep your recovery words safe: run  ehiko recovery-code  (then  ehiko recovery-code --saved)\n");
+            println!("! keep your recovery words safe: run ehiko recovery-code (then ehiko recovery-code --saved)\n");
         }
     }
     let c = crate::ops::changes(&r)?;
@@ -628,17 +628,17 @@ pub fn status() -> Result<()> {
     println!("{} — on {}{}", r.root.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(), r.state.current, r.state.head.map(|h| format!(" at {}", vshort(&h))).unwrap_or_default());
     let mut next: Vec<String> = Vec::new();
     if r.state.merging.is_some() {
-        next.push("finish combining: fix the marked files, then  ehiko record \"combine\"  (or  ehiko combine --abort)".into());
+        next.push("finish combining: fix the marked files, then ehiko record \"combine\" (or ehiko combine --abort)".into());
     } else if r.state.moving.is_some() {
-        next.push("finish moving: fix the marked files, then  ehiko move --continue  (or  ehiko move --abort)".into());
+        next.push("finish moving: fix the marked files, then ehiko move --continue (or ehiko move --abort)".into());
     } else if n > 0 {
         println!("  {} changed since your last record", plural(n, "file"));
-        next.push("save them:  ehiko save \"what you did\"   (see them:  ehiko changes)".into());
+        next.push("save them: ehiko save \"what you did\" (see them: ehiko changes)".into());
     }
     match client::load_remote(&r)? {
         None => {
             if r.state.head.is_some() && n == 0 {
-                next.push("work with others:  ehiko invite   (gives you a short code to send)".into());
+                next.push("work with others: ehiko invite (gives you a short code to send)".into());
             }
         }
         Some(rem) => {
@@ -658,30 +658,30 @@ pub fn status() -> Result<()> {
             let account = v.org.account_of(&me).map(|s| s.to_string());
             if !v.pending.is_empty() {
                 println!("  {} open", plural(v.pending.len(), "proposal"));
-                next.push("look at proposals:  ehiko review   approve one:  ehiko approve NUMBER".into());
+                next.push("look at proposals: ehiko review approve one: ehiko approve NUMBER".into());
             }
             if account.as_ref().is_some_and(|acc| v.org.in_group(acc, &v.org.gov_group())) {
                 let p = pending_votes(&v.org).len();
                 if p > 0 {
                     println!("  {} waiting for votes", plural(p, "team change"));
-                    next.push("vote:  ehiko votes".into());
+                    next.push("vote: ehiko votes".into());
                 }
                 if !v.org.pending.is_empty() {
                     let names: Vec<&String> = v.org.pending.keys().collect();
                     println!("  waiting to join: {}", names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
-                    next.push(format!("let them in:  ehiko admit {}", names[0]));
+                    next.push(format!("let them in: ehiko admit {}", names[0]));
                 }
             }
             if r.state.current == "main" {
                 if let (Some(h), Some(m)) = (r.state.head, v.main) {
                     if h != m && n == 0 && !r.is_ancestor(&h, &m)? {
-                        next.push("share your work with the team:  ehiko share".into());
+                        next.push("share your work with the team: ehiko share".into());
                     }
                 }
             } else if n == 0 && r.state.head.is_some() && v.branches.get(&r.state.current).copied() != r.state.head {
-                next.push("share this idea:  ehiko share   bring it into main:  ehiko switch main  then  ehiko combine IDEA".into());
+                next.push("share this idea: ehiko share bring it into main: ehiko switch main then ehiko combine IDEA".into());
             }
-            next.push("get the team's latest:  ehiko sync".into());
+            next.push("get the team's latest: ehiko sync".into());
         }
     }
     if next.is_empty() {
@@ -707,7 +707,7 @@ pub fn delegate(a: &Args) -> Result<()> {
         }
         let w = v.org.weights();
         println!("you currently hold {} (yours plus any delegated to you)", plural(w.get(&me).copied().unwrap_or(0) as usize, "vote"));
-        println!("change it:  ehiko delegate NAME   take it back:  ehiko delegate me");
+        println!("change it: ehiko delegate NAME take it back: ehiko delegate me");
         return Ok(());
     };
     let (v, _) = client::update(&mut r)?;
@@ -715,7 +715,7 @@ pub fn delegate(a: &Args) -> Result<()> {
     let to = if target == "me" || target == "--revoke" { me.clone() } else { target.clone() };
     client::delegate(&mut r, &to)?;
     if to == me {
-        println!("you keep your vote — it counts while you run  ehiko validate");
+        println!("you keep your vote — it counts while you run ehiko validate");
     } else {
         println!("your vote now goes to {to}, so {to} holds one more");
     }
@@ -727,7 +727,7 @@ pub fn validators(_a: &Args) -> Result<()> {
     let (v, _) = client::update(&mut r)?;
     let w = v.org.weights();
     let total: u64 = w.values().sum();
-    println!("{}", if v.org.in_consensus() { "validators agree on every block; the host only steps in as a fallback" } else if v.org.consensus { "validators are switched on, but no votes are confirmed yet — the host orders blocks" } else { "the host orders blocks (switch with  ehiko settings ordering validators)" });
+    println!("{}", if v.org.in_consensus() { "validators agree on every block; the host only steps in as a fallback" } else if v.org.consensus { "validators are switched on, but no votes are confirmed yet — the host orders blocks" } else { "the host orders blocks (switch with ehiko settings ordering validators)" });
     if total == 0 {
         println!("no votes confirmed yet");
         return Ok(());
@@ -833,7 +833,7 @@ fn validate_background(a: &Args) -> Result<()> {
     }
     wait.done();
     println!("validating in the background on port {port}");
-    println!("log: {}   stop:  ehiko validate --stop", display_path(&log));
+    println!("log: {} stop: ehiko validate --stop", display_path(&log));
     Ok(())
 }
 
@@ -880,7 +880,7 @@ pub fn validate(a: &Args) -> Result<()> {
     let rem = client::require_remote(&r)?;
     println!("validator for '{me}' listening on {listen} — you hold {}", plural(held as usize, "vote"));
     if !v.org.consensus {
-        println!("the team still lets the host order blocks; switch with  ehiko settings ordering validators");
+        println!("the team still lets the host order blocks; switch with ehiko settings ordering validators");
     }
     println!("keep this running; Ctrl-C stops it (your votes then can't help agree until you start it again)");
     let base = a.get("--block-ms").and_then(|v| v.parse().ok()).unwrap_or(1000);

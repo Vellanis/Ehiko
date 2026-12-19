@@ -228,7 +228,7 @@ fn load_inner() -> Result<Identity> {
             return Ok(id);
         }
         if std::env::var("EHIKO_UNLOCK").is_err() && !crate::guide::interactive() {
-            bail!("Ehiko is locked. Run  ehiko unlock  and type your password");
+            bail!("Ehiko is locked. Run ehiko unlock and type your password");
         }
         let pw = ask_password("password to unlock Ehiko: ")?;
         return unlock(&pw);
@@ -322,6 +322,14 @@ pub enum Recovery {
 }
 
 pub fn recovery_from(text: &str) -> crate::util::Result<([u8; 32], Recovery)> {
+    let compact: String = text.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+    if compact.len() == 64 && compact.chars().all(|c| c.is_ascii_hexdigit()) {
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = u8::from_str_radix(&compact[i * 2..i * 2 + 2], 16).map_err(|_| crate::err!("that identity key isn't valid"))?;
+        }
+        return Ok((seed, Recovery::OldWords));
+    }
     let words = numbered_words(text).or_else(|| looks_like_words(text).then(|| text.to_string()));
     if let Some(w) = words {
         let d = crate::words::decode_words(&w)?;
@@ -338,7 +346,7 @@ pub fn seed_from_recovery(text: &str) -> crate::util::Result<([u8; 32], bool)> {
     Ok((seed, !matches!(kind, Recovery::Password)))
 }
 
-pub const OLD_WORDS_NOTE: &str = "these are 24 recovery words from an older Ehiko. Their check misses about 1 typo in 256, so write down your new 26 words:  ehiko recovery-code";
+pub const OLD_WORDS_NOTE: &str = "these are 24 recovery words from an older Ehiko. Their check misses about 1 typo in 256, so write down your new 26 words: ehiko recovery-code";
 
 const VAULT: &[u8; 4] = b"EHV1";
 
@@ -596,6 +604,19 @@ mod recovery_tests {
     }
 
     #[test]
+    fn identity_keys_printed_by_early_versions_bring_the_same_identity_back() {
+        let seed: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(37).wrapping_add(5));
+        let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+        let dashed = hex.as_bytes().chunks(4).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join("-");
+        for text in [hex.clone(), dashed.clone(), hex.to_uppercase(), format!("  {dashed}\n")] {
+            let (got, kind) = recovery_from(&text).unwrap();
+            assert_eq!(got, seed, "{text}");
+            assert!(matches!(kind, Recovery::OldWords));
+        }
+        assert!(matches!(recovery_from(&hex[..62]).unwrap().1, Recovery::Password), "a shorter key is read as a password");
+    }
+
+    #[test]
     fn the_derivation_stays_the_same_across_versions() {
         assert_eq!(crate::util::hex(&derive_recovery("my dog Rex ate the 2nd draft", &RECOVERY_PARAMS)), "5a5c2adc19ec7535487ad8e251a3dd92b6a7de434cefb1ade334b5c09edfd9be");
         assert_eq!((RECOVERY_PARAMS.t_cost, RECOVERY_PARAMS.m_kib, RECOVERY_PARAMS.lanes), (3, 256 * 1024, 1));
@@ -603,9 +624,9 @@ mod recovery_tests {
 
     #[test]
     fn spaces_and_line_endings_around_and_between_words_do_not_matter() {
-        assert_eq!(normalize_recovery("  my dog\tRex   ate \r\n"), "my dog Rex ate");
+        assert_eq!(normalize_recovery("  my dog\tRex ate \r\n"), "my dog Rex ate");
         let k = fast("my dog Rex ate the 2nd draft");
-        for v in [" my dog Rex ate the 2nd draft", "my dog Rex ate the 2nd draft \r\n", "my  dog Rex\tate the 2nd draft", "\nmy dog Rex ate the 2nd\u{a0}draft"] {
+        for v in [" my dog Rex ate the 2nd draft", "my dog Rex ate the 2nd draft \r\n", "my dog Rex\tate the 2nd draft", "\nmy dog Rex ate the 2nd\u{a0}draft"] {
             assert_eq!(fast(v), k, "{v:?}");
         }
     }
@@ -675,7 +696,7 @@ mod recovery_tests {
         let seed = [11u8; 32];
         let list = crate::words::encode(&seed);
         let grid = crate::words::grid(&seed);
-        let pasted = format!("These 26 words are your identity key. Anyone who has them can act as you.\n\n{grid}\nwhen they're stored safely:  ehiko recovery-code --saved\n");
+        let pasted = format!("These 26 words are your identity key. Anyone who has them can act as you.\n\n{grid}\nwhen they're stored safely: ehiko recovery-code --saved\n");
         assert!(!looks_like_words(&pasted));
         assert_eq!(seed_from_recovery(&pasted).unwrap(), (seed, true));
         let column: String = list.iter().enumerate().rev().map(|(i, w)| format!("{}. {w}\n", i + 1)).collect();

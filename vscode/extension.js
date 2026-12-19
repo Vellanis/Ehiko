@@ -963,7 +963,7 @@ async function reverseVersion(arg) {
 async function joinFlow(prefilled) {
   const where = folderForNew();
   if (!where) return;
-  let code = typeof prefilled === "string" ? prefilled : await vscode.window.showInputBox({ prompt: "The invite code or link you were sent", placeHolder: "tiger-maple-river-4821  or  ehiko://join/…", ignoreFocusOut: true });
+  let code = typeof prefilled === "string" ? prefilled : await vscode.window.showInputBox({ prompt: "The invite code or link you were sent", placeHolder: "tiger-maple-river-4821 or ehiko://join/…", ignoreFocusOut: true });
   if (!code) return;
   const args = ["join", code.trim()];
   const name = await askName("Your name on the team");
@@ -1370,7 +1370,7 @@ function activate(context) {
       const p = projectFor(where);
       if (!p || !p.state) {
         output.show();
-        return vscode.window.showErrorMessage(`This folder has an ehiko project, but the extension couldn't read it with ${exe()}. Check that  ehiko version  in a terminal says ${require("./package.json").version} or newer, then reload VS Code.`);
+        return vscode.window.showErrorMessage(`This folder has an ehiko project, but the extension couldn't read it with ${exe()}. Check that ehiko version in a terminal says ${require("./package.json").version} or newer, then reload VS Code.`);
       }
       vscode.commands.executeCommand("workbench.view.extension.ehiko");
       return vscode.window.showInformationMessage("Loaded the ehiko project in this folder. Your changes and history are in the ehiko panel. Ehiko doesn't use Git, so Git's \"Initialize Repository\" button isn't needed.");

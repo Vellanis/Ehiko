@@ -218,20 +218,43 @@ fn you_choose_whether_to_convert() {
     c.finish();
 }
 
+const KEY_0_12: &str = "0c30-4fbd-356f-3dfc-ba57-4ca7-ed59-3264-e59c-2838-f742-607d-74e3-1d14-e347-12ec";
+
 #[test]
 fn another_identity_leaves_it_alone() {
     let e = Env::new("old-other");
     let mut c = Checks::new();
     e.write("mine/a.txt", "x\n");
     e.run("bob", "mine", &["start", "--account", "bob"]);
+    let bob = fs::read(e.path("bob-home/identity")).unwrap();
     place(&e, "old-0.12", "", "p");
     let (ok, _, err) = e.run_split("bob", "p", &["convert"]);
     c.check("it fails", !ok, &err);
-    c.check("and explains the project belongs to another identity", err.contains("different identity") && err.contains("'bob'"), &err);
+    c.check("and explains the project was made with another identity", err.contains("another Ehiko identity") && err.contains("--words"), &err);
     c.check("and changes nothing", untouched(&e, "p"), "");
     let (ok, _, err) = e.run_split("nobody", "p", &["convert"]);
     c.check("with no identity at all it asks for one first", !ok && err.contains("no Ehiko identity"), &err);
     c.check("and changes nothing", untouched(&e, "p"), "");
+
+    c.section("the old identity's key opens the old history");
+    let wrong = "1111-2222-3333-4444-5555-6666-7777-8888-9999-aaaa-bbbb-cccc-dddd-eeee-ffff-0000";
+    let (ok, _, err) = e.run_split("bob", "p", &["convert", "--words", wrong]);
+    c.check("a key of another identity is refused", !ok && err.contains("different identity"), &err);
+    c.check("and changes nothing", untouched(&e, "p"), "");
+    let o = e.run_input("bob", "p", &["convert"], &[("EHIKO_INTERACTIVE", "1")], &format!("{wrong}\n\n"));
+    c.check("in a terminal it asks for the old identity's key", o.contains("identity key of that identity"), &o);
+    c.check("a wrong key can be retried, and Enter stops", o.contains("different identity") && o.contains("nothing was changed") && untouched(&e, "p"), &o);
+    let o = e.run_input("bob", "p", &["convert"], &[("EHIKO_INTERACTIVE", "1")], &format!("{wrong}\n{KEY_0_12}\n"));
+    c.check("the right key converts the project", o.contains(CONVERTED) && o.contains("kept its 4 saved versions"), &o);
+    c.check("bob's identity on this computer stays the same", fs::read(e.path("bob-home/identity")).ok() == Some(bob), "");
+    let o = e.run("bob", "p", &["log"]);
+    c.check("and bob can use the converted project", o.contains("on main") && o.contains("first"), &o);
+    let e = Env::new("old-other-flag");
+    e.write("mine/a.txt", "x\n");
+    e.run("bob", "mine", &["start", "--account", "bob"]);
+    place(&e, "old-0.12", "", "p");
+    let (ok, _, err) = e.run_split("bob", "p", &["convert", "--words", &KEY_0_12.replace('-', "").to_uppercase()]);
+    c.check("--words takes the key with or without dashes", ok && err.contains(CONVERTED), &err);
     c.finish();
 }
 

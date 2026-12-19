@@ -73,7 +73,7 @@ pub fn run_swarm<'r>(r: &'r Repo, task: &str, models: &[Model], workers: usize, 
         bail!("no models to work with");
     }
     if !perms.edit {
-        bail!("a swarm changes files, so allow editing first:  ehiko ai allow edit");
+        bail!("a swarm changes files, so allow editing first: ehiko ai allow edit");
     }
     let main = Work::new(r)?;
     let texts = main.texts();

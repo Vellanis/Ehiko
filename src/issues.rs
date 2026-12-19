@@ -46,7 +46,7 @@ pub fn list(v: &View, all: bool, closed: bool, label: Option<&str>, mine: Option
 }
 
 pub fn show(i: &Issue) -> String {
-    let mut out = vec![format!("#{} {}  ({})", i.n, i.title, if i.open { "open" } else { "closed" })];
+    let mut out = vec![format!("#{} {} ({})", i.n, i.title, if i.open { "open" } else { "closed" })];
     out.push(format!("opened by {} in block #{}", who(&i.author), i.height));
     if !i.labels.is_empty() {
         out.push(format!("labels: {}", i.labels.iter().cloned().collect::<Vec<_>>().join(", ")));
@@ -82,7 +82,7 @@ pub fn issues_cmd(a: &Args) -> Result<()> {
     let rows = list(&v, a.has("--all"), a.has("--closed"), a.get("--label"), a.get("--assigned"));
     if rows.is_empty() {
         let kind = if a.has("--all") { "" } else if a.has("--closed") { "closed " } else { "open " };
-        println!("no {kind}issues. Open one with  ehiko issue new \"what's wrong\"");
+        println!("no {kind}issues. Open one with ehiko issue new \"what's wrong\"");
         return Ok(());
     }
     for row in rows {
@@ -107,7 +107,7 @@ pub fn issue_cmd(a: &Args) -> Result<()> {
         "new" | "open" => {
             let title = rest(1);
             if title.trim().is_empty() {
-                bail!("write a short title, like  ehiko issue new \"Saving fails on Windows\"");
+                bail!("write a short title, like ehiko issue new \"Saving fails on Windows\"");
             }
             let body = a.get("--body").unwrap_or("");
             let (s, num) = client::issue_change(&mut r, None, OPEN, &title, body, named)?;
@@ -127,7 +127,7 @@ pub fn issue_cmd(a: &Args) -> Result<()> {
             let n = n()?;
             let text = rest(2);
             if text.trim().is_empty() {
-                bail!("write the comment after the number, like  ehiko issue comment {n} \"Same here\"");
+                bail!("write the comment after the number, like ehiko issue comment {n} \"Same here\"");
             }
             let (s, _) = client::issue_change(&mut r, Some(n), COMMENT, &text, "", named)?;
             report(&s, Some(n), "commented");

@@ -35,7 +35,7 @@ fn chosen(a: &Args, r: Option<&mut Repo>) -> Model {
 fn model_list(a: &Args, key: &str, r: &mut Repo) -> Result<Vec<Model>> {
     let team = team_model(r);
     match a.get(key) {
-        Some(list) => list.split(',').map(|n| n.trim()).filter(|n| !n.is_empty()).map(|n| models::find(n).ok_or_else(|| err!("there is no model called '{n}' (see  ehiko ai models)")).or_else(|_| Ok(models::local(n)))).collect(),
+        Some(list) => list.split(',').map(|n| n.trim()).filter(|n| !n.is_empty()).map(|n| models::find(n).ok_or_else(|| err!("there is no model called '{n}' (see ehiko ai models)")).or_else(|_| Ok(models::local(n)))).collect(),
         None => {
             let mut v = vec![models::pick(None, Some(&team))];
             for m in models::load().models {
@@ -130,7 +130,7 @@ fn list_models(a: &Args) -> Result<()> {
             Err(e) => println!("{:<14} {}  ({})", m.name, m.label(), e.0),
         }
     }
-    println!("\nuse one with:  ehiko ai use NAME   (for a model offered by Ollama: ehiko ai use llama3.2)");
+    println!("\nuse one with: ehiko ai use NAME (for a model offered by Ollama: ehiko ai use llama3.2)");
     Ok(())
 }
 
@@ -167,7 +167,7 @@ fn add(a: &Args) -> Result<()> {
     c.models.push(m.clone());
     models::store(&c)?;
     println!("added {}", m.label());
-    println!("use it with:  ehiko ai use {name}   or once with  --model {name}");
+    println!("use it with: ehiko ai use {name} or once with --model {name}");
     Ok(())
 }
 
@@ -228,7 +228,7 @@ fn finish(r: &mut Repo, flat: Option<crate::store::Flat>, title: &str, summary: 
     let (name, id) = save_idea(r, &flat, title, &desc)?;
     println!("\n{}", summary.trim());
     println!("\nthe assistant changed {changed} file{} in a new idea: {name}", if changed == 1 { "" } else { "s" });
-    println!("  see the change:  ehiko compare @ {name}");
+    println!("  see the change: ehiko compare @ {name}");
     println!("  try it:          ehiko switch {name}");
     println!("  take it:         ehiko combine {name}");
     if perms.propose {
@@ -358,7 +358,7 @@ pub fn run(a: &Args) -> Result<()> {
             Ok(())
         }
         "use" => {
-            let name = a.arg(1, "the model to use, like llama3.2 or a name from  ehiko ai models")?;
+            let name = a.arg(1, "the model to use, like llama3.2 or a name from ehiko ai models")?;
             models::set_default(name)?;
             println!("you now use {}", models::pick(Some(name), None).label());
             Ok(())
@@ -395,7 +395,7 @@ pub fn run(a: &Args) -> Result<()> {
             } else {
                 let d = p.describe();
                 println!("in this project the assistant may: {}", if d.is_empty() { "only answer questions".into() } else { d.join(", ") });
-                println!("change with:  ehiko ai allow read | edit | run \"COMMAND\" | propose   (or  ehiko ai deny ...)");
+                println!("change with: ehiko ai allow read | edit | run \"COMMAND\" | propose (or ehiko ai deny ...)");
             }
             Ok(())
         }

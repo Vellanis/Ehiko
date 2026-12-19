@@ -124,12 +124,12 @@ fn wizard_start() -> Result<()> {
         println!("saved your files as \"First version\"");
     }
     if preset == "just-me" {
-        println!("\nnext: edit your files, then  ehiko save \"what you did\"   (just  ehiko  shows where you are)");
+        println!("\nnext: edit your files, then ehiko save \"what you did\" (just ehiko shows where you are)");
         return Ok(());
     }
     let go = ask("\ninvite teammates now? [Y/n]: ")?;
     if go.eq_ignore_ascii_case("n") || go.eq_ignore_ascii_case("no") {
-        println!("next: when you're ready, run  ehiko invite  in {}", display_path(&r.root));
+        println!("next: when you're ready, run ehiko invite in {}", display_path(&r.root));
         return Ok(());
     }
     std::env::set_current_dir(&r.root)?;
@@ -154,7 +154,7 @@ pub fn practice() -> Result<()> {
     println!("  cd {folder}");
     println!("  (change README.md in any editor)");
     println!("  ehiko                          see what changed and what to do next");
-    println!("  ehiko save \"my first change\"   save a version");
+    println!("  ehiko save \"my first change\" save a version");
     println!("  ehiko history                  see every saved version");
     println!("  ehiko undo                     take back the last thing you did");
     println!("  ehiko idea try-something       work on a side idea without touching main");
@@ -182,7 +182,7 @@ pub fn ignore(a: &Args) -> Result<()> {
         let pats: Vec<&String> = lines.iter().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).collect();
         if pats.is_empty() {
             println!("ehiko doesn't skip anything yet (besides editor lock files and .gitignore entries)");
-            println!("add some with:  ehiko ignore node_modules/ \"*.log\"");
+            println!("add some with: ehiko ignore node_modules/ \"*.log\"");
         } else {
             println!("ehiko leaves these alone (from .ehikoignore):");
             for p in pats {
@@ -225,12 +225,12 @@ pub fn peers(_a: &Args) -> Result<()> {
     let root = crate::repo::find_root(&crate::cli::cwd())?;
     let hd = host_dir(&root);
     if !crate::mesh::enabled() {
-        println!("the peer network is off on this computer (turn it on with  ehiko config mesh on)");
+        println!("the peer network is off on this computer (turn it on with ehiko config mesh on)");
         return Ok(());
     }
     let host_key = open_repo().ok().and_then(|r| client::load_remote(&r).ok().flatten()).map(|r| r.server_pub);
     let running = background_pid(&root).is_some();
-    println!("peer network: {}", if running { "this computer takes part (it keeps a copy of the history and passes things on)" } else { "this computer isn't taking part right now — start it with  ehiko host --background" });
+    println!("peer network: {}", if running { "this computer takes part (it keeps a copy of the history and passes things on)" } else { "this computer isn't taking part right now — start it with ehiko host --background" });
     let st = crate::mesh::read_reach(&hd);
     match st.reachable {
         Some(true) => println!("reachable from the internet at {}{}", st.public.join(", "), if st.upnp.as_deref().is_some_and(|u| !u.starts_with("not")) { " (your router opened the port automatically)" } else { "" }),
@@ -445,10 +445,10 @@ fn finish_invite(root: &Path, hours: u64, relay: Option<String>, org: String, ke
         let link = crate::invite::with_hints(&code, &hinted);
         println!("\nteammates join with:\n\n    ehiko join {code}\n");
         println!("from another network, send them this link instead (it says where to find the team — no server needed):\n\n    ehiko://join/{link}\n");
-        println!("or the same as a command:  ehiko join {link}");
+        println!("or the same as a command: ehiko join {link}");
         println!("the code works for {}.", if hours % 24 == 0 { format!("{} day{}", hours / 24, if hours / 24 == 1 { "" } else { "s" }) } else { format!("{hours} hours") });
         if background_pid(&root).is_some() {
-            println!("\nthis computer keeps hosting in the background — stop with  ehiko host --stop");
+            println!("\nthis computer keeps hosting in the background — stop with ehiko host --stop");
         }
         return Ok(());
     }
@@ -461,7 +461,7 @@ fn finish_invite(root: &Path, hours: u64, relay: Option<String>, org: String, ke
     println!("the code works for {} {}.", if hours % 24 == 0 { format!("{} day{}", hours / 24, if hours / 24 == 1 { "" } else { "s" }) } else { format!("{hours} hours") }, ways.join(" and "));
     println!("if it can't be found, they can use the full line instead:\n  ehiko join {line}");
     if background_pid(&root).is_some() {
-        println!("\nthis computer keeps hosting in the background — stop with  ehiko host --stop");
+        println!("\nthis computer keeps hosting in the background — stop with ehiko host --stop");
     }
     Ok(())
 }
@@ -502,13 +502,13 @@ pub fn save(a: &Args) -> Result<()> {
         if n == 0 && !merging {
             println!("nothing new to save");
         } else {
-            println!("(saved on this computer only — run  ehiko invite  to work with others)");
+            println!("(saved on this computer only — run ehiko invite to work with others)");
         }
         return Ok(());
     };
     if crate::config::get_or_default("autoshare") == "off" && !a.has("--share") {
         if n > 0 || merging {
-            println!("(saved on this computer — share it with  ehiko share)");
+            println!("(saved on this computer — share it with ehiko share)");
         } else {
             println!("nothing new to save");
         }
@@ -520,7 +520,7 @@ pub fn save(a: &Args) -> Result<()> {
             if n == 0 && !merging {
                 println!("nothing new to save");
             } else {
-                println!("saved on this computer, but couldn't share it yet: {e}\n(run  ehiko share  later)");
+                println!("saved on this computer, but couldn't share it yet: {e}\n(run ehiko share later)");
             }
         }
     }
@@ -536,7 +536,7 @@ fn share_current(r: &mut Repo) -> Result<String> {
             return Ok("everything is shared".into());
         }
         if v.pending.iter().any(|p| p.version == head) {
-            return Ok("already waiting for review (see  ehiko review)".into());
+            return Ok("already waiting for review (see ehiko review)".into());
         }
         let (s, _, head) = client::send(r, Some("main"))?;
         if let Submitted::Queued = s {
@@ -549,7 +549,7 @@ fn share_current(r: &mut Repo) -> Result<String> {
         if let Some(i) = v.pending.iter().position(|p| p.version == head) {
             let ev = v.evaluate(r, &v.pending[i])?;
             let need: Vec<String> = ev.requirements.approvals.iter().map(|(g, n)| format!("{n} from {g}")).collect();
-            return Ok(format!("shared for review as #{} — needs {} (teammates approve with  ehiko approve {})", i + 1, if need.is_empty() { "nothing".into() } else { need.join(", ") }, i + 1));
+            return Ok(format!("shared for review as #{} — needs {} (teammates approve with ehiko approve {})", i + 1, if need.is_empty() { "nothing".into() } else { need.join(", ") }, i + 1));
         }
         Ok("shared".into())
     } else {
@@ -558,7 +558,7 @@ fn share_current(r: &mut Repo) -> Result<String> {
         }
         let (s, _, _) = client::send(r, None)?;
         Ok(match s {
-            Submitted::Included(_) => format!("shared your idea '{branch}' with the team (when it's ready:  ehiko switch main  then  ehiko combine {branch})"),
+            Submitted::Included(_) => format!("shared your idea '{branch}' with the team (when it's ready: ehiko switch main then ehiko combine {branch})"),
             Submitted::Queued => client::queued_note(&format!("your idea '{branch}' is queued to be shared")),
         })
     }
@@ -568,7 +568,7 @@ pub fn share(_a: &Args) -> Result<()> {
     let mut r = open_repo()?;
     let c = crate::ops::changes(&r)?;
     if !c.added.is_empty() || !c.changed.is_empty() || !c.removed.is_empty() {
-        println!("(you have unsaved changes — they aren't included; save them with  ehiko save \"...\")");
+        println!("(you have unsaved changes — they aren't included; save them with ehiko save \"...\")");
     }
     client::require_remote(&r)?;
     println!("{}", share_current(&mut r)?);
@@ -585,12 +585,12 @@ pub fn idea(a: &Args) -> Result<()> {
         println!("now working on '{name}'");
     } else {
         if r.state.head.is_none() {
-            bail!("save something first:  ehiko save \"first version\"");
+            bail!("save something first: ehiko save \"first version\"");
         }
         crate::ops::branch_create(&mut r, name)?;
         crate::ops::switch(&mut r, name)?;
         println!("started the idea '{name}' — main stays as it was");
-        println!("save as usual; when it's ready:  ehiko switch main  then  ehiko combine {name}");
+        println!("save as usual; when it's ready: ehiko switch main then ehiko combine {name}");
     }
     Ok(())
 }
@@ -603,7 +603,7 @@ pub fn ideas(_a: &Args) -> Result<()> {
     for (b, id) in &r.state.branches {
         println!("{} {b}  {}", if *b == r.state.current { "*" } else { " " }, vshort(id));
     }
-    println!("\nstart one:  ehiko idea NAME    go to one:  ehiko switch NAME");
+    println!("\nstart one with ehiko idea NAME, or go to one with ehiko switch NAME");
     Ok(())
 }
 
@@ -718,8 +718,8 @@ pub fn conflicts(_a: &Args) -> Result<()> {
             }
         }
     }
-    println!("\npick for each file:  ehiko keep mine FILE   ehiko keep theirs FILE   ehiko keep both FILE");
-    println!("(or leave out FILE to do all of them; or edit the files by hand), then  ehiko save \"combine\"");
+    println!("\npick for each file: ehiko keep mine FILE ehiko keep theirs FILE ehiko keep both FILE");
+    println!("(or leave out FILE to do all of them; or edit the files by hand), then ehiko save \"combine\"");
     Ok(())
 }
 
@@ -748,20 +748,20 @@ pub fn keep(a: &Args) -> Result<()> {
         fs::write(&p, out)?;
         println!("  {f}: kept {side} in {n} place{}", if n == 1 { "" } else { "s" });
     }
-    println!("check with  ehiko compare, then  ehiko save \"combine\"   (ehiko undo won't undo this; edit the file to change it)");
+    println!("check with ehiko compare, then ehiko save \"combine\" (ehiko undo won't undo this; edit the file to change it)");
     Ok(())
 }
 
 const FAQ: &[(&[&str], &str, &str)] = &[
     (&["undo", "take back", "mistake", "oops", "revert last", "go back one"], "ehiko undo", "takes back the last thing you did (run it again to go further back)"),
     (&["save", "commit", "record", "snapshot"], "ehiko save \"what you did\"", "saves a version and shares it with your team"),
-    (&["yesterday", "old version", "earlier", "previous version", "older", "restore"], "ehiko history", "lists saved versions; then  ehiko reverse VERSION  undoes a later change"),
+    (&["yesterday", "old version", "earlier", "previous version", "older", "restore"], "ehiko history", "lists saved versions; then ehiko reverse VERSION undoes a later change"),
     (&["branch", "idea", "experiment", "try something", "side"], "ehiko idea NAME", "starts a side idea without touching main"),
     (&["merge", "combine", "bring back", "finish idea"], "ehiko combine NAME", "brings an idea into the branch you're on"),
-    (&["conflict", "overlap", "both changed"], "ehiko conflicts", "shows both sides; then  ehiko keep mine|theirs|both"),
+    (&["conflict", "overlap", "both changed"], "ehiko conflicts", "shows both sides; then ehiko keep mine|theirs|both"),
     (&["share", "review", "propose", "pull request", "send"], "ehiko share", "sends your work to the team for review"),
-    (&["approve", "accept", "lgtm"], "ehiko review", "lists proposals; then  ehiko approve NUMBER"),
-    (&["invite", "add teammate", "add someone", "add person", "new member"], "ehiko invite", "makes a short code your teammate types into  ehiko join"),
+    (&["approve", "accept", "lgtm"], "ehiko review", "lists proposals; then ehiko approve NUMBER"),
+    (&["invite", "add teammate", "add someone", "add person", "new member"], "ehiko invite", "makes a short code your teammate types into ehiko join"),
     (&["join", "code", "got a code"], "ehiko join CODE", "joins a team with the code you were given"),
     (&["sync", "latest", "pull", "fetch", "get updates"], "ehiko sync", "gets the team's latest and shares your idea branch"),
     (&["who", "members", "access", "people"], "ehiko access", "shows who is on the team and what they can do"),
@@ -790,7 +790,7 @@ pub fn offline_answer(q: &str) -> Option<(&'static str, &'static str)> {
 pub fn ask_cmd(a: &Args) -> Result<()> {
     let q = a.pos.join(" ");
     if q.trim().is_empty() {
-        bail!("ask a question:  ehiko ask \"how do I get back yesterday's version?\"");
+        bail!("ask a question: ehiko ask \"how do I get back yesterday's version?\"");
     }
     let prompt = format!("You help people use ehiko, a version control tool. Answer with ONE ehiko command on the first line, then one short plain sentence. Use only commands from this help text:\n{}\nQuestion: {q}", crate::cli::help_text());
     match crate::assist::generate(&prompt) {
@@ -802,7 +802,7 @@ pub fn ask_cmd(a: &Args) -> Result<()> {
         }
         _ => match offline_answer(&q) {
             Some((cmd, why)) => println!("suggestion (not run):\n\n  {cmd}\n  {why}"),
-            None => println!("not sure — try  ehiko help  for every command, or just  ehiko  to see what to do next"),
+            None => println!("not sure — try ehiko help for every command, or just ehiko to see what to do next"),
         },
     }
     Ok(())
@@ -858,15 +858,15 @@ pub fn suggest(cmd: &str) -> Option<&'static str> {
 pub fn friendly(msg: &str) -> String {
     let m = msg.to_lowercase();
     let fix = if m.contains("not inside an ehiko project") {
-        Some("go into your project folder (cd FOLDER), or start one here:  ehiko start   — or just run  ehiko  for a guided start")
+        Some("go into your project folder (cd FOLDER), or start one here: ehiko start — or just run ehiko for a guided start")
     } else if m.contains("can't reach") || m.contains("connection refused") || m.contains("timed out") {
-        Some("the team's host looks offline. Your work stays on this computer — try again later, or ask whoever hosts to run  ehiko host")
+        Some("the team's host looks offline. Your work stays on this computer — try again later, or ask whoever hosts to run ehiko host")
     } else if m.contains("not logged in") || m.contains("no ehiko identity") {
-        Some("join your team with  ehiko join CODE, or start a project of your own with  ehiko start")
+        Some("join your team with ehiko join CODE, or start a project of your own with ehiko start")
     } else if m.contains("unrecorded changes") {
-        Some("save them first:  ehiko save \"what you did\"   (or throw them away with  ehiko discard — ehiko undo brings them back)")
+        Some("save them first: ehiko save \"what you did\" (or throw them away with ehiko discard — ehiko undo brings them back)")
     } else if m.contains("isn't part of a team yet") {
-        Some("this project is only on your computer. To work with others:  ehiko invite")
+        Some("this project is only on your computer. To work with others: ehiko invite")
     } else if m.contains("server key changed") {
         Some("someone may be pretending to be your team's host. Don't continue — ask the team whether the host changed")
     } else if m.contains("nothing to undo") {
@@ -934,12 +934,12 @@ pub fn recovery_code(a: &Args) -> Result<()> {
             fs::set_permissions(&p, fs::Permissions::from_mode(0o600))?;
         }
         println!("wrote a printable copy to {} — print it, store it somewhere safe, then delete the file", display_path(&p));
-        println!("when it's stored:  ehiko recovery-code --saved");
+        println!("when it's stored: ehiko recovery-code --saved");
         return Ok(());
     }
     eprintln!("these 26 words are your identity key. Anyone who has them can act as you. Write them down and keep them offline\n");
     print!("{grid}");
-    eprintln!("\nwhen they're stored safely:  ehiko recovery-code --saved   (or save a printable copy: ehiko recovery-code --file recovery.txt)");
+    eprintln!("\nwhen they're stored safely: ehiko recovery-code --saved (or save a printable copy: ehiko recovery-code --file recovery.txt)");
     Ok(())
 }
 

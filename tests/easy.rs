@@ -86,7 +86,7 @@ fn everyday_commands_and_safety() {
 
     c.section("help when you're stuck");
     let o = v(&["recrod"]);
-    c.check("typos get a suggestion", o.contains("did you mean  ehiko record"), &o);
+    c.check("typos get a suggestion", o.contains("did you mean ehiko record"), &o);
     let o = v(&["ask", "how", "do", "I", "undo", "a", "mistake"]);
     c.check("ask works without a local model", o.contains("ehiko undo") && o.contains("not run"), &o);
     let o = e.run("me", ".", &["changes"]);

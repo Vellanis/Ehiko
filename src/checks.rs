@@ -18,7 +18,7 @@ pub fn parse(text: &str) -> Result<Vec<(String, String)>> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (name, cmd) = line.split_once(':').ok_or_else(|| err!("{FILE} line {}: write it as  name: command", i + 1))?;
+        let (name, cmd) = line.split_once(':').ok_or_else(|| err!("{FILE} line {}: write it as name: command", i + 1))?;
         let (name, cmd) = (name.trim(), cmd.trim());
         if name.is_empty() || name.len() > 30 || !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.')) {
             bail!("{FILE} line {}: a check name uses letters, digits, - _ and .", i + 1);
@@ -153,7 +153,7 @@ pub fn check_cmd(a: &Args) -> Result<()> {
     }
     let targets: Vec<(usize, Id)> = match a.pos.first() {
         Some(n) => {
-            let n: usize = n.trim_start_matches('#').parse().map_err(|_| err!("give a proposal number from  ehiko review"))?;
+            let n: usize = n.trim_start_matches('#').parse().map_err(|_| err!("give a proposal number from ehiko review"))?;
             let p = v.pending.get(n.wrapping_sub(1)).ok_or_else(|| err!("there's no proposal #{n}"))?;
             vec![(n, p.version)]
         }
@@ -213,7 +213,7 @@ pub fn checks_cmd(a: &Args) -> Result<()> {
     let (v, _) = client::update(&mut r)?;
     let defined = team_checks(&r, v.main)?;
     if defined.is_empty() {
-        println!("the team has no checks yet. Add {FILE} to main with lines like  tests: cargo test");
+        println!("the team has no checks yet. Add {FILE} to main with lines like tests: cargo test");
     } else {
         println!("team checks (from {FILE} on main):");
         for (n, c) in &defined {
@@ -229,7 +229,7 @@ pub fn checks_cmd(a: &Args) -> Result<()> {
         println!("\n#{} {title}", i + 1);
         let counts = client::check_counts(&v, &p.version);
         if counts.is_empty() {
-            println!("  no results yet — run  ehiko check {}", i + 1);
+            println!("  no results yet — run ehiko check {}", i + 1);
         }
         for (name, pass, fail, last) in counts {
             println!("  {name}: {pass} passed, {fail} failed");

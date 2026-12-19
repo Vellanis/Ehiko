@@ -296,7 +296,7 @@ pub fn make_room(root: &Path) -> Result<()> {
         bail!("this folder is already an ehiko project");
     }
     if dot.join("keyring").is_file() {
-        bail!("this folder is already an ehiko project, made by ehiko 0.14 or older. To keep its history, run  ehiko convert. To start over without it, delete the .ehiko folder and run  ehiko start  again");
+        bail!("this folder is already an ehiko project, made by ehiko 0.14 or older. To keep its history, run ehiko convert. To start over without it, delete the .ehiko folder and run ehiko start again");
     }
     if !dot.exists() {
         return Ok(());
@@ -388,7 +388,7 @@ fn check_format(dot: &Path) -> Result<()> {
     match fs::read(dot.join(FORMAT)) {
         Ok(b) if b == FORMAT_TEXT => Ok(()),
         Ok(_) => bail!("this project was made by a newer ehiko; run `ehiko upgrade`"),
-        Err(_) => bail!("this project's .ehiko folder is incomplete. Delete it and run  ehiko start  again; your files stay"),
+        Err(_) => bail!("this project's .ehiko folder is incomplete. Delete it and run ehiko start again; your files stay"),
     }
 }
 

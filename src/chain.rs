@@ -1048,7 +1048,7 @@ impl OrgState {
             }
             GovOp::SetOrdering { consensus } => {
                 if !*consensus && self.hostless() {
-                    bail!("this team has no host, so validators must keep agreeing on blocks. Name a host first with  ehiko settings host INVITE");
+                    bail!("this team has no host, so validators must keep agreeing on blocks. Name a host first with ehiko settings host INVITE");
                 }
                 if *consensus {
                     let w = self.weights();
@@ -1064,7 +1064,7 @@ impl OrgState {
                     bail!("the team already has no host");
                 }
                 if !self.consensus {
-                    bail!("a team without a host needs validators to agree on blocks first:  ehiko settings ordering validators");
+                    bail!("a team without a host needs validators to agree on blocks first: ehiko settings ordering validators");
                 }
             }
             GovOp::MoveHost { pubkey, address } => {

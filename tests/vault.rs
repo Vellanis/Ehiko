@@ -464,7 +464,7 @@ fn first_setup() {
     let o = e.run_input("dee", ".", &["help"], &ask, "");
     c.check("help and version don't ask", !o.contains("isn't set up yet"), &o);
     let o = e.run_input("dee", "p", &["history"], &ask, "y\n3\nn\n\n\n");
-    c.check("saying yes runs setup, then the command", o.contains("Finished.") && o.contains("now running  ehiko history"), &o);
+    c.check("saying yes runs setup, then the command", o.contains("Finished.") && o.contains("now running ehiko history"), &o);
     let o = e.run_input("dee", "p", &["history"], &ask, "");
     c.check("once set up, it doesn't ask", !o.contains("isn't set up yet"), &o);
     c.finish();

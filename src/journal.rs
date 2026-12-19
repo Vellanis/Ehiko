@@ -197,7 +197,7 @@ pub fn run(a: &Args) -> Result<()> {
                     println!("signed by: {}", signers.join(", "));
                 }
                 if let Some(last) = text.lines().rev().find_map(Entry::parse) {
-                    println!("latest entry fingerprint: {}  (write it down somewhere else to detect a rewrite of the whole file)", &hex(&last.hash())[..32]);
+                    println!("latest entry fingerprint: {} (write it down somewhere else to detect a rewrite of the whole file)", &hex(&last.hash())[..32]);
                 }
                 return Ok(());
             }
@@ -234,6 +234,6 @@ pub fn run(a: &Args) -> Result<()> {
     for e in entries.iter().skip(entries.len().saturating_sub(n)) {
         println!("  {:>4}  {}  {:<10} {}{}", e.seq, when(e.ms), e.account, e.command, if e.outcome == "ok" { String::new() } else { format!("  [{}]", e.outcome) });
     }
-    println!("\ncheck nothing was changed or removed:  ehiko journal --verify");
+    println!("\ncheck nothing was changed or removed: ehiko journal --verify");
     Ok(())
 }

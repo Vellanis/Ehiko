@@ -52,7 +52,7 @@ pub fn run(a: &Args) -> Result<()> {
     let deciders = rows.iter().filter(|x| x.decides).count();
     let mut findings: Vec<(bool, String)> = Vec::new();
     if org.admin_threshold <= 1 && deciders > 1 {
-        findings.push((false, format!("one person can change the team on their own (votes-needed is 1 with {deciders} deciders) — consider  ehiko settings votes-needed 2")));
+        findings.push((false, format!("one person can change the team on their own (votes-needed is 1 with {deciders} deciders) — consider ehiko settings votes-needed 2")));
     }
     if deciders == 1 && rows.len() > 1 {
         findings.push((false, "only one person decides team changes — if they leave or lose their key, nobody can change the team".into()));
@@ -61,7 +61,7 @@ pub fn run(a: &Args) -> Result<()> {
         findings.push((false, format!("votes-needed ({}) is more than the number of deciders ({deciders}) — team changes can't pass", org.admin_threshold)));
     }
     match org.audit_round() {
-        Some(rd) if rd.threshold <= 1 && rd.accounts.len() > 1 => findings.push((false, "a single auditor can reveal who wrote an entry — consider  ehiko settings unmask-needs 2".into())),
+        Some(rd) if rd.threshold <= 1 && rd.accounts.len() > 1 => findings.push((false, "a single auditor can reveal who wrote an entry — consider ehiko settings unmask-needs 2".into())),
         Some(rd) => findings.push((true, format!("revealing an author needs {} of {} auditors, and every request is logged for all members", rd.threshold, rd.accounts.len()))),
         None => findings.push((false, "auditors aren't set up yet".into())),
     }
@@ -111,7 +111,7 @@ pub fn run(a: &Args) -> Result<()> {
     for (ok, f) in &findings {
         println!("  {} {f}", if *ok { "ok" } else { "!!" });
     }
-    println!("\nremove someone:  ehiko admin remove NAME     keep a record:  ehiko access --export review.csv");
+    println!("\nremove someone with ehiko admin remove NAME, and keep a record with ehiko access --export review.csv");
     Ok(())
 }
 

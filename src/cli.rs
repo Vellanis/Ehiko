@@ -154,7 +154,7 @@ Security and upkeep
   journal [--verify|--export FILE]   signed, tamper-evident record of actions on this computer
   recovery-code [--file F|--saved|--password]   your 26 recovery words, a printable copy, confirm they're stored, or say you use a recovery password
   upgrade [--check]          install the newest ehiko (signature-checked)
-  convert                    bring a project made by ehiko 0.14 or older to the new format, keeping its history
+  convert [--words TEXT]     bring a project made by ehiko 0.14 or older to the new format, keeping its history
   uninstall [--keep-data]    remove Ehiko from this computer (keeps projects and the VS Code extension)
   sbom [--out FILE]          software bill of materials (CycloneDX)
   version                    which ehiko this is
@@ -247,7 +247,7 @@ fn dispatch(argv: &[String]) -> Result<()> {
         return Ok(());
     }
     match cmd {
-        "add" => println!("no need to add files — ehiko saves everything in the folder when you run  ehiko save \"message\""),
+        "add" => println!("no need to add files — ehiko saves everything in the folder when you run ehiko save \"message\""),
         "version" | "--version" | "-V" => println!("ehiko {} ({})", crate::upgrade::VERSION, crate::upgrade::platform()),
         "save" => crate::guide::save(&a)?,
         "issues" => crate::issues::issues_cmd(&a)?,
@@ -324,7 +324,7 @@ fn dispatch(argv: &[String]) -> Result<()> {
             if n == 0 {
                 println!("your files already match that version");
             } else {
-                println!("brought back {n} file{} as they were in {} — save to keep {}, or  ehiko undo  to go back", if n == 1 { "" } else { "s" }, &version[..version.len().min(12)], if n == 1 { "it" } else { "them" });
+                println!("brought back {n} file{} as they were in {} — save to keep {}, or ehiko undo to go back", if n == 1 { "" } else { "s" }, &version[..version.len().min(12)], if n == 1 { "it" } else { "them" });
             }
         }
         "ignore" => crate::guide::ignore(&a)?,
@@ -361,7 +361,7 @@ fn cmd_config(a: &Args) -> Result<()> {
                 v = crate::backup::check_folder(&v)?;
             }
             if k == "ask-password" && v == "session" && !identity::has_password() {
-                bail!("set a password first with  ehiko protect");
+                bail!("set a password first with ehiko protect");
             }
             let before = crate::config::get_or_default(k);
             crate::config::set(k, &v)?;
@@ -379,7 +379,7 @@ fn cmd_config(a: &Args) -> Result<()> {
             for (k, _, help) in crate::config::KEYS {
                 println!("  {k:<13} {:<10} {help}", crate::config::get_or_default(k));
             }
-            println!("\nchange one with:  ehiko config NAME VALUE");
+            println!("\nchange one with: ehiko config NAME VALUE");
         }
     }
     Ok(())
@@ -412,7 +412,7 @@ fn cmd_start(a: &Args) -> Result<()> {
         crate::guide::apply_preset(&r.root, p)?;
         println!("using the {p} preset (rules are in ehiko.policy)");
     }
-    println!("next: ehiko save \"message\" to save a version, or just run  ehiko  to see where you are");
+    println!("next: ehiko save \"message\" to save a version, or just run ehiko to see where you are");
     Ok(())
 }
 
@@ -421,7 +421,7 @@ fn cmd_changes() -> Result<()> {
     let c = ops::changes(&r)?;
     println!("on {}{}", r.state.current, r.state.head.map(|h| format!(" at {}", vshort(&h))).unwrap_or_else(|| " (nothing recorded yet)".into()));
     if let Some((_, label)) = &r.state.merging {
-        println!("combining {label} — pick a side with  ehiko keep mine|theirs|both  or edit the files, then  ehiko save \"combine\"  (or  ehiko combine --abort)");
+        println!("combining {label} — pick a side with ehiko keep mine|theirs|both or edit the files, then ehiko save \"combine\" (or ehiko combine --abort)");
     }
     if r.state.moving.is_some() {
         println!("move in progress — resolve conflicts, then `ehiko move --continue` (or `--abort`)");
@@ -527,7 +527,7 @@ fn cmd_combine(a: &Args) -> Result<()> {
             for x in c {
                 println!("  {x}");
             }
-            println!("see both sides:  ehiko conflicts    pick one:  ehiko keep mine|theirs|both    then  ehiko save \"combine\"");
+            println!("see both sides with ehiko conflicts, pick one with ehiko keep mine|theirs|both, then run ehiko save \"combine\"");
         }
     }
     Ok(())
@@ -566,7 +566,7 @@ fn report_delta(r: std::result::Result<crate::store::Id, Vec<String>>, verb: &st
             for x in c {
                 println!("  {x}");
             }
-            println!("see both sides with  ehiko conflicts, pick one with  ehiko keep mine|theirs|both  or edit the files, then  ehiko save \"what you did\"");
+            println!("see both sides with ehiko conflicts, pick one with ehiko keep mine|theirs|both or edit the files, then ehiko save \"what you did\"");
         }
     }
 }

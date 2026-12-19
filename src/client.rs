@@ -2004,7 +2004,7 @@ pub fn issue_change(r: &mut Repo, number: Option<u32>, op: u8, text: &str, extra
     let v = action_view(r)?;
     let rem = require_remote(r)?;
     let issue: [u8; 16] = match number {
-        Some(n) => v.issues.iter().find(|i| i.n == n).map(|i| i.id).ok_or_else(|| err!("there's no issue #{n} (see  ehiko issues --all)"))?,
+        Some(n) => v.issues.iter().find(|i| i.n == n).map(|i| i.id).ok_or_else(|| err!("there's no issue #{n} (see ehiko issues --all)"))?,
         None => crate::crypto::rng::bytes32()[..16].try_into().unwrap(),
     };
     let nonce: [u8; 16] = crate::crypto::rng::bytes32()[..16].try_into().unwrap();
@@ -2055,7 +2055,7 @@ pub fn report_check(r: &mut Repo, version: Id, name: &str, ok: bool, summary: &s
 pub fn resolve_comment(r: &mut Repo, target: &str, reopen: bool) -> Result<Submitted> {
     let v = action_view(r)?;
     let rem = require_remote(r)?;
-    let c = find_comment(&v, target).or_else(|| find_comment(&v, &format!("c:{target}"))).ok_or_else(|| err!("no comment {target} (ids look like c:1a2b3c4d in  ehiko review)"))?;
+    let c = find_comment(&v, target).or_else(|| find_comment(&v, &format!("c:{target}"))).ok_or_else(|| err!("no comment {target} (ids look like c:1a2b3c4d in ehiko review)"))?;
     if c.resolved != reopen {
         bail!("that comment is already {}", if reopen { "open" } else { "resolved" });
     }

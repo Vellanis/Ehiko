@@ -401,21 +401,21 @@ const MAX_TALK: usize = 70_000;
 
 fn tools_text(p: &Perms) -> String {
     let mut t = String::from(
-        "{\"tool\":\"list\",\"path\":\"src\"}  lists files under a folder (use \"\" for all)\n\
-         {\"tool\":\"read\",\"path\":\"src/main.rs\",\"from\":1,\"to\":200}  shows lines with numbers\n\
-         {\"tool\":\"search\",\"text\":\"fn login\"}  finds lines containing the text in all files\n",
+        "{\"tool\":\"list\",\"path\":\"src\"} lists files under a folder (use \"\" for all)\n\
+         {\"tool\":\"read\",\"path\":\"src/main.rs\",\"from\":1,\"to\":200} shows lines with numbers\n\
+         {\"tool\":\"search\",\"text\":\"fn login\"} finds lines containing the text in all files\n",
     );
     if p.edit {
         t.push_str(
-            "{\"tool\":\"replace\",\"path\":\"src/a.rs\",\"old\":\"exact old text\",\"new\":\"new text\"}  replaces text that appears exactly once\n\
-             {\"tool\":\"write\",\"path\":\"src/new.rs\",\"content\":\"whole file\"}  creates or overwrites a file\n\
-             {\"tool\":\"delete\",\"path\":\"old.txt\"}  removes a file\n",
+            "{\"tool\":\"replace\",\"path\":\"src/a.rs\",\"old\":\"exact old text\",\"new\":\"new text\"} replaces text that appears exactly once\n\
+             {\"tool\":\"write\",\"path\":\"src/new.rs\",\"content\":\"whole file\"} creates or overwrites a file\n\
+             {\"tool\":\"delete\",\"path\":\"old.txt\"} removes a file\n",
         );
     }
     if !p.run.is_empty() {
-        t.push_str(&format!("{{\"tool\":\"run\",\"command\":\"{}\"}}  runs an allowed command. Allowed: {}\n", p.run[0].replace('"', "'"), p.run.join(", ")));
+        t.push_str(&format!("{{\"tool\":\"run\",\"command\":\"{}\"}} runs an allowed command. Allowed: {}\n", p.run[0].replace('"', "'"), p.run.join(", ")));
     }
-    t.push_str("{\"tool\":\"done\",\"title\":\"Short title of the change\",\"summary\":\"What you did and how you checked it\"}  ends the task\n");
+    t.push_str("{\"tool\":\"done\",\"title\":\"Short title of the change\",\"summary\":\"What you did and how you checked it\"} ends the task\n");
     t
 }
 
@@ -544,7 +544,7 @@ impl Agent<'_, '_> {
 
     pub fn go(&mut self, task: &str, notes: &str) -> Result<Outcome> {
         if !self.perms.read {
-            bail!("the assistant has no permissions in this project yet. Allow what it may do, for example:  ehiko ai allow read  and  ehiko ai allow edit");
+            bail!("the assistant has no permissions in this project yet. Allow what it may do, for example: ehiko ai allow read and ehiko ai allow edit");
         }
         let texts = self.work.texts();
         let ctx = context::render(&context::pick(&texts, task, 10_000));
@@ -666,7 +666,7 @@ mod tests {
         let t = tail(&"é".repeat(5000), 101);
         assert!(t.starts_with("[earlier output cut]") && t.len() < 200);
         assert_eq!(tail("short", 10), "short");
-        assert_eq!(split_command("  a   b  "), vec!["a", "b"]);
+        assert_eq!(split_command("  a b  "), vec!["a", "b"]);
         assert_eq!(split_command("x 'it''s'"), vec!["x", "its"]);
         assert!(clean_path("a/../b").is_err());
         assert!(clean_path("/etc/passwd").is_err());

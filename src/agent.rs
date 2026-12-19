@@ -11,7 +11,7 @@ pub const JOBS: &[(&str, &str)] = &[
     ("approve", "approves a proposal anonymously when every model it uses would approve"),
     ("check", "runs the team's checks (ehiko.checks) on each new proposal and posts the result"),
     ("fix", "works on open issues labelled agent or assigned to it, and proposes a fix for review"),
-    ("run", "lets it run one command to check its fixes, like  ehiko agent allow NAME run \"cargo test\""),
+    ("run", "lets it run one command to check its fixes, like ehiko agent allow NAME run \"cargo test\""),
 ];
 
 struct Agent {
@@ -111,7 +111,7 @@ fn team_key(r: &crate::repo::Repo) -> Result<String> {
 fn find(name: &str) -> Result<Agent> {
     let dir = agents_dir().join(name);
     if !dir.join("password").exists() {
-        bail!("there is no agent called {name} on this computer — see them with  ehiko agent list");
+        bail!("there is no agent called {name} on this computer — see them with ehiko agent list");
     }
     Ok(Agent { name: name.to_string(), dir })
 }
@@ -186,8 +186,8 @@ fn add(args: &Args) -> Result<()> {
         println!("when the team lets {name} in, it finishes joining the next time it runs");
     }
     println!("\n{name} may: {}", a.allowed().join(", "));
-    println!("give it more jobs with  ehiko agent allow {name} approve check fix");
-    println!("start it with  ehiko agent run {name}");
+    println!("give it more jobs with ehiko agent allow {name} approve check fix");
+    println!("start it with ehiko agent run {name}");
     Ok(())
 }
 
@@ -207,7 +207,7 @@ fn allow(args: &Args, on: bool) -> Result<()> {
             bail!("an agent's jobs are {}, not '{job}'", JOBS.iter().map(|(j, _)| *j).collect::<Vec<_>>().join(", "));
         }
         if job == "run" {
-            let cmd = jobs.get(i + 1).ok_or_else(|| err!("say which command, like  ehiko agent allow {name} run \"cargo test\""))?;
+            let cmd = jobs.get(i + 1).ok_or_else(|| err!("say which command, like ehiko agent allow {name} run \"cargo test\""))?;
             ai.push(vec![if on { "allow" } else { "deny" }.to_string(), "run".into(), cmd.clone()]);
             println!("{name} {} run: {cmd}", if on { "may" } else { "may no longer" });
             i += 2;
@@ -241,7 +241,7 @@ fn list() -> Result<()> {
     let r = crate::cli::open_repo()?;
     let agents = of_this_team(&r)?;
     if agents.is_empty() {
-        println!("this team has no agents on this computer yet — add one with  ehiko agent add NAME");
+        println!("this team has no agents on this computer yet — add one with ehiko agent add NAME");
         return Ok(());
     }
     for a in agents {
@@ -258,7 +258,7 @@ fn remove(args: &Args) -> Result<()> {
     let a = find(&name)?;
     fs::remove_dir_all(&a.dir)?;
     println!("removed {name} from this computer");
-    println!("it is still a member until the team removes it:  ehiko admin remove {name}");
+    println!("it is still a member until the team removes it: ehiko admin remove {name}");
     Ok(())
 }
 
@@ -371,7 +371,7 @@ fn run(args: &Args) -> Result<()> {
         None => of_this_team(&r)?,
     };
     if agents.is_empty() {
-        bail!("this team has no agents on this computer yet — add one with  ehiko agent add NAME");
+        bail!("this team has no agents on this computer yet — add one with ehiko agent add NAME");
     }
     let every: u64 = args.get("--every").and_then(|s| crate::client::parse_every(s).ok()).unwrap_or(60).max(5);
     loop {
@@ -402,7 +402,7 @@ fn help() {
     }
     println!("  ehiko agent deny NAME JOB...             take jobs back");
     println!("  ehiko agent list                         the agents of this team on this computer");
-    println!("  ehiko agent run [NAME] [--once] [--every 60s]   let them work");
+    println!("  ehiko agent run [NAME] [--once] [--every 60s] let them work");
     println!("  ehiko agent remove NAME                  remove an agent from this computer");
 }
 

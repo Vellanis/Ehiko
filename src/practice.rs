@@ -44,7 +44,7 @@ impl Team {
         let o = c.output()?;
         let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         if !o.status.success() {
-            bail!("the practice team stopped at  ehiko {}:\n{}", args.join(" "), text.trim_end());
+            bail!("the practice team stopped at ehiko {}:\n{}", args.join(" "), text.trim_end());
         }
         Ok(text)
     }
@@ -155,11 +155,11 @@ pub fn team_tour() -> Result<()> {
 
     say("\n5. Ana comments on line 2, Cleo comments, and Ben approves. Their commands don't name them.");
     let o = team.run("ana", &["comment", "1", "Maybe end it with an exclamation mark", "--file", "README.md", "--line", "2"])?;
-    show("ehiko comment 1 \"Maybe end it with an exclamation mark\" --file README.md --line 2   (Ana)", &o, |l| l.starts_with("commented"));
+    show("ehiko comment 1 \"Maybe end it with an exclamation mark\" --file README.md --line 2 (Ana)", &o, |l| l.starts_with("commented"));
     let o = team.run("cleo", &["comment", "1", "Nice, ship it"])?;
-    show("ehiko comment 1 \"Nice, ship it\"   (Cleo)", &o, |l| l.starts_with("commented"));
+    show("ehiko comment 1 \"Nice, ship it\" (Cleo)", &o, |l| l.starts_with("commented"));
     let o = team.run("ben", &["approve", "1"])?;
-    show("ehiko approve 1   (Ben)", &o, |l| l.starts_with("approved"));
+    show("ehiko approve 1 (Ben)", &o, |l| l.starts_with("approved"));
     expect(&o, "approved anonymously")?;
 
     say("\n6. This is what you see. Your change is in main, and nothing says who approved or commented.");
@@ -178,12 +178,12 @@ pub fn team_tour() -> Result<()> {
     for (m, label) in [("ana", "Ana"), ("ben", "Ben"), ("you", "you")] {
         team.run(m, &["update"])?;
         last = team.run(m, &["audit", "approve", &req])?;
-        show(&format!("ehiko audit approve {req}   ({label})"), &last, |l| !l.trim().is_empty());
+        show(&format!("ehiko audit approve {req} ({label})"), &last, |l| !l.trim().is_empty());
     }
     expect(&last, "written by cleo")?;
 
     say("\nThat's the difference: the team judges the change, not who wrote it. Revealing an author takes");
-    say("a majority vote, in front of the whole team. To do this with real teammates, run  ehiko invite");
+    say("a majority vote, in front of the whole team. To do this with real teammates, run ehiko invite");
     say("in your project.\n");
     Ok(())
 }

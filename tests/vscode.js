@@ -222,7 +222,7 @@ async function check(name, f) {
   await check("a task runs, saves open files first and reports the idea", async () => {
     reset();
     const before = saved;
-    replies = [{ ok: true, stdout: "working on it\n\nAdded a test.\n\nthe assistant changed 2 files in a new idea: ai/add-a-test\n  see the change:  ehiko compare @ ai/add-a-test\n", out: "" }];
+    replies = [{ ok: true, stdout: "working on it\n\nAdded a test.\n\nthe assistant changed 2 files in a new idea: ai/add-a-test\n  see the change: ehiko compare @ ai/add-a-test\n", out: "" }];
     await view.onMessage({ type: "task", kind: "do", q: "add a test" });
     assert.deepStrictEqual(ran[0], ["ai", "do", "add a test"]);
     assert.ok(saved > before);
@@ -315,7 +315,7 @@ async function check(name, f) {
           if (env.EHIKO_UNLOCK === "right-one") { unlocked = true; return { ok: true, out: "unlocked for 8 hours" }; }
           return { ok: false, out: "ehiko: wrong password" };
         }
-        return unlocked ? { ok: true, out: "fine" } : { ok: false, out: "ehiko: Ehiko is locked. Run  ehiko unlock  and type your password" };
+        return unlocked ? { ok: true, out: "fine" } : { ok: false, out: "ehiko: Ehiko is locked. Run ehiko unlock and type your password" };
       }
     });
     const [a, b] = await Promise.all([l.run("/p", ["api", "state"]), l.run("/p", ["history"])]);
@@ -335,7 +335,7 @@ async function check(name, f) {
       now: () => t,
       ask: async () => { asked++; return undefined; },
       notify: what => notes.push(what),
-      runRaw: async () => ({ ok: false, out: "ehiko: Ehiko is locked. Run  ehiko unlock  and type your password" })
+      runRaw: async () => ({ ok: false, out: "ehiko: Ehiko is locked. Run ehiko unlock and type your password" })
     });
     await l.run("/p", ["api", "state"]);
     await l.run("/p", ["api", "state"]);
@@ -387,7 +387,7 @@ async function check(name, f) {
     assert.strictEqual(t.older([0, 17, 0], [0, 16, 9]), false);
     assert.strictEqual(t.older(null, [0, 16, 2]), true);
     assert.strictEqual(t.older([0, 16, 2], null), false);
-    assert.strictEqual(t.needsConvert("ehiko: this project was made by ehiko 0.14 or older. To keep its history, run  ehiko convert. To start over without it, delete the .ehiko folder"), true);
+    assert.strictEqual(t.needsConvert("ehiko: this project was made by ehiko 0.14 or older. To keep its history, run ehiko convert. To start over without it, delete the .ehiko folder"), true);
     assert.strictEqual(t.needsConvert("ehiko: not inside an Ehiko project"), false);
     assert.strictEqual(t.needsConvert(""), false);
     assert.deepStrictEqual(t.versionOf("ehiko 0.16.2\n"), [0, 16, 2]);

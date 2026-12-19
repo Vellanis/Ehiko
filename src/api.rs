@@ -531,7 +531,7 @@ pub fn show(a: &Args) -> Result<()> {
             Some((rf, p)) if !rf.is_empty() => (rf.to_string(), p.to_string()),
             _ => ("@".to_string(), x.clone()),
         },
-        _ => bail!("show a file:  ehiko show [VERSION] PATH   (or VERSION:PATH)"),
+        _ => bail!("show a file: ehiko show [VERSION] PATH (or VERSION:PATH)"),
     };
     let data = show_file(&r, &reference, &path)?;
     use std::io::Write;

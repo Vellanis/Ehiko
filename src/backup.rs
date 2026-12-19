@@ -288,20 +288,20 @@ fn ago(t: u64) -> String {
 fn pick<'a>(all: &'a [Info], a: &Args) -> Result<&'a Info> {
     if a.has("--here") {
         let here = crate::cli::cwd();
-        return all.iter().find(|i| same(&i.origin, &here)).ok_or_else(|| err!("there is no backup of a project that was in this folder (see  ehiko backups)"));
+        return all.iter().find(|i| same(&i.origin, &here)).ok_or_else(|| err!("there is no backup of a project that was in this folder (see ehiko backups)"));
     }
-    let want = a.arg(0, "which backup to bring back (see  ehiko backups)")?;
+    let want = a.arg(0, "which backup to bring back (see ehiko backups)")?;
     if let Ok(n) = want.parse::<usize>() {
         if n >= 1 && n <= all.len() {
             return Ok(&all[n - 1]);
         }
-        bail!("there is no backup number {n} (see  ehiko backups)");
+        bail!("there is no backup number {n} (see ehiko backups)");
     }
     let hits: Vec<&Info> = all.iter().filter(|i| i.name == want || i.key.starts_with(want)).collect();
     match hits.len() {
         1 => Ok(hits[0]),
-        0 => bail!("there is no backup called '{want}' (see  ehiko backups)"),
-        _ => bail!("more than one backup is called '{want}'; use its number from  ehiko backups"),
+        0 => bail!("there is no backup called '{want}' (see ehiko backups)"),
+        _ => bail!("more than one backup is called '{want}'; use its number from ehiko backups"),
     }
 }
 
@@ -332,7 +332,7 @@ pub fn show(a: &Args) -> Result<()> {
         println!("  {}  {}  saved {}  {}{state}{}", n + 1, i.name, ago(i.time), crate::util::display_path(&i.origin), place_of(i));
     }
     let from = a.get("--from").map(|f| format!(" --from {f}")).unwrap_or_default();
-    println!("bring one back with  ehiko bring-back NUMBER{from}  (add  --into FOLDER  to choose where)");
+    println!("bring one back with ehiko bring-back NUMBER{from} (add --into FOLDER to choose where)");
     Ok(())
 }
 
@@ -371,7 +371,7 @@ fn restore_identity(a: &Args, from: Option<&Path>, owner: &str) -> Result<crate:
         let pw = identity::ask_password("your Ehiko password: ")?;
         return identity::adopt_vault(&v, &pw);
     }
-    bail!("this computer has no Ehiko identity yet. Add your recovery password or recovery words:  --words \"...\"")
+    bail!("this computer has no Ehiko identity yet. Add your recovery password or recovery words: --words \"...\"")
 }
 
 pub fn bring_back(a: &Args) -> Result<()> {
@@ -391,7 +391,7 @@ pub fn bring_back(a: &Args) -> Result<()> {
     let target = match a.get("--into") {
         Some(f) => PathBuf::from(f),
         None if !is_project(&info.origin) => info.origin.clone(),
-        None => bail!("the project is still in {}. Use  --into FOLDER  to bring back a second copy", crate::util::display_path(&info.origin)),
+        None => bail!("the project is still in {}. Use --into FOLDER to bring back a second copy", crate::util::display_path(&info.origin)),
     };
     if is_project(&target) {
         bail!("{} already has an ehiko project", crate::util::display_path(&target));
@@ -406,7 +406,7 @@ pub fn bring_back(a: &Args) -> Result<()> {
         Ok(r) => r,
         Err(e) => {
             let _ = fs::remove_dir_all(target.join(DOT));
-            bail!("{}. This backup was made with another identity: add the recovery password or recovery words of that identity with  --words", e.0);
+            bail!("{}. This backup was made with another identity: add the recovery password or recovery words of that identity with --words", e.0);
         }
     };
     let before = r.begin_op()?;

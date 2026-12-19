@@ -57,7 +57,7 @@ fn typed_password(prompt: &str) -> Result<Vec<u8>> {
 
 fn mode_note() -> &'static str {
     if identity::mode() == "session" {
-        "Ehiko asks for it when you start working, then stays unlocked for the hours in  ehiko config unlock-hours"
+        "Ehiko asks for it when you start working, then stays unlocked for the hours in ehiko config unlock-hours"
     } else {
         "Ehiko asks for it when you bring back a backup"
     }
@@ -80,14 +80,14 @@ pub fn protect(_a: &Args) -> Result<()> {
     crate::backup::refresh_vaults();
     println!("{}. {}.", if old.is_some() { "your password is changed" } else { "your password is set" }, mode_note());
     if old.is_none() {
-        println!("to be asked when you start working instead:  ehiko config ask-password session");
+        println!("to be asked when you start working instead: ehiko config ask-password session");
     }
     Ok(())
 }
 
 pub fn unlock(_a: &Args) -> Result<()> {
     if !identity::has_password() {
-        bail!("you haven't set a password. Set one with  ehiko protect");
+        bail!("you haven't set a password. Set one with ehiko protect");
     }
     let pw = typed_password("password to unlock Ehiko: ")?;
     if identity::mode() != "session" {
@@ -97,14 +97,14 @@ pub fn unlock(_a: &Args) -> Result<()> {
     }
     identity::unlock(&pw)?;
     let hours = crate::config::get_or_default("unlock-hours");
-    println!("unlocked for {hours} hour{}. Lock it sooner with  ehiko lock", if hours == "1" { "" } else { "s" });
+    println!("unlocked for {hours} hour{}. Lock it sooner with ehiko lock", if hours == "1" { "" } else { "s" });
     Ok(())
 }
 
 pub fn lock(_a: &Args) -> Result<()> {
     if identity::mode() != "session" || !identity::has_password() {
         identity::lock();
-        println!("nothing to lock: Ehiko only locks when  ehiko config ask-password  is session");
+        println!("nothing to lock: Ehiko only locks when ehiko config ask-password is session");
     } else if identity::lock() {
         println!("locked. Ehiko asks for your password next time");
     } else {
@@ -119,7 +119,7 @@ pub fn recover_local(a: &Args) -> Result<()> {
         Some(k) => k.to_string(),
         None => {
             if !interactive() && std::env::var("EHIKO_RECOVERY").is_err() {
-                bail!("give your recovery password or recovery words with  --key \"...\"");
+                bail!("give your recovery password or recovery words with --key \"...\"");
             }
             match std::env::var("EHIKO_RECOVERY") {
                 Ok(v) => v,
@@ -132,7 +132,7 @@ pub fn recover_local(a: &Args) -> Result<()> {
     };
     let (seed, kind) = identity::recovery_from(&text)?;
     if typed && matches!(kind, identity::Recovery::Password) && identity::normalize_recovery(&hidden_line("type it again: ")?) != identity::normalize_recovery(&text) {
-        bail!("the two don't match, so nothing was changed. Try again with  ehiko recover");
+        bail!("the two don't match, so nothing was changed. Try again with ehiko recover");
     }
     let account = a.pos.first().cloned().unwrap_or_else(|| "local".into());
     if identity::exists() {
@@ -142,7 +142,7 @@ pub fn recover_local(a: &Args) -> Result<()> {
             return Ok(());
         }
         if !a.has("--force") {
-            bail!("this computer already has a different identity. Projects made with it would no longer open. Add  --force  to replace it");
+            bail!("this computer already has a different identity. Projects made with it would no longer open. Add --force to replace it");
         }
         identity::remove()?;
     }
@@ -153,7 +153,7 @@ pub fn recover_local(a: &Args) -> Result<()> {
     if matches!(kind, identity::Recovery::OldWords) {
         println!("{}", identity::OLD_WORDS_NOTE);
     }
-    println!("next: set a password with  ehiko protect, then bring back a project with  ehiko bring-back --from FOLDER");
+    println!("next: set a password with ehiko protect, then bring back a project with ehiko bring-back --from FOLDER");
     Ok(())
 }
 
@@ -193,14 +193,14 @@ fn start_step() -> Result<bool> {
     if identity::exists() {
         if crate::guide::recovery_saved() {
             println!("\n   This computer already has your identity, and your recovery is saved. See your recovery");
-            println!("   words with  ehiko recovery-code");
+            println!("   words with ehiko recovery-code");
             return Ok(false);
         }
         return Ok(true);
     }
     println!("\n   Are you new to Ehiko, or do you have a recovery password or recovery words from another computer?");
-    println!("     1  I'm new");
-    println!("     2  I have my recovery password or my recovery words");
+    println!("     1 I'm new");
+    println!("     2 I have my recovery password or my recovery words");
     if choice("   choice [1]: ", 2, 1)? != 2 {
         return recovery_step();
     }
@@ -214,7 +214,7 @@ fn start_step() -> Result<bool> {
                 }
                 identity::save(&Identity::from_seed("local", &seed))?;
                 crate::guide::mark_recovery(&kind)?;
-                println!("   your identity is back. Bring a project back later with  ehiko bring-back 1 --from FOLDER");
+                println!("   your identity is back. Bring a project back later with ehiko bring-back 1 --from FOLDER");
                 if matches!(kind, identity::Recovery::OldWords) {
                     println!("   {}", identity::OLD_WORDS_NOTE.replace("  ehiko recovery-code", " they come up next"));
                     return Ok(true);
@@ -224,7 +224,7 @@ fn start_step() -> Result<bool> {
             Err(e) => println!("   {}", e.0),
         }
     }
-    bail!("that didn't work. Try again with  ehiko recover")
+    bail!("that didn't work. Try again with ehiko recover")
 }
 
 fn recovery_step() -> Result<bool> {
@@ -266,14 +266,14 @@ fn password_step() -> Result<()> {
     println!("   A password protects your identity key on this computer and the copy that goes with");
     println!("   your backups. If you forget it, your recovery password or recovery words still work.");
     let has = identity::has_password();
-    println!("     1  ask once when I start working, then stay unlocked for some hours");
-    println!("     2  ask only when I bring back a backup");
+    println!("     1 ask once when I start working, then stay unlocked for some hours");
+    println!("     2 ask only when I bring back a backup");
     if !has {
-        println!("     3  no password for now");
+        println!("     3 no password for now");
     }
     let n = choice("   choice [2]: ", if has { 2 } else { 3 }, 2)?;
     if n == 3 {
-        println!("   no password. Set one later with  ehiko protect");
+        println!("   no password. Set one later with ehiko protect");
         return Ok(());
     }
     if n == 1 {
@@ -318,7 +318,7 @@ fn words_step() -> Result<()> {
     let picks = [crate::crypto::rng::below(half) as usize, half as usize + crate::crypto::rng::below(half) as usize];
     for _ in 0..2 {
         if !yes("\n   have you written them down? [Y/n]: ", true)? {
-            println!("   see them again later with  ehiko recovery-code");
+            println!("   see them again later with ehiko recovery-code");
             return Ok(());
         }
         let mut right = true;
@@ -335,7 +335,7 @@ fn words_step() -> Result<()> {
         }
         println!("   that doesn't match. Check what you wrote against the words above");
     }
-    println!("   see them again later with  ehiko recovery-code");
+    println!("   see them again later with ehiko recovery-code");
     Ok(())
 }
 
@@ -355,7 +355,7 @@ fn backups_step() -> Result<()> {
                 crate::backup::refresh_vaults();
                 println!("   backups also go to {p}");
             }
-            Err(e) => println!("   can't use that folder: {}. Set one later with  ehiko config backup-folder FOLDER", e.0),
+            Err(e) => println!("   can't use that folder: {}. Set one later with ehiko config backup-folder FOLDER", e.0),
         }
     }
     Ok(())
@@ -403,8 +403,8 @@ fn assistant_step() -> Result<()> {
                 println!("   the assistant uses {}", found[0]);
             }
         }
-        Ok(_) => println!("   a model server runs here but has no models yet. Get one with  ehiko assist pull llama3.2"),
-        Err(_) => println!("   no model server found on this computer. Connect one later with  ehiko ai add NAME ADDRESS"),
+        Ok(_) => println!("   a model server runs here but has no models yet. Get one with ehiko assist pull llama3.2"),
+        Err(_) => println!("   no model server found on this computer. Connect one later with ehiko ai add NAME ADDRESS"),
     }
     Ok(())
 }
@@ -436,7 +436,7 @@ pub fn run(a: &Args) -> Result<()> {
         return Ok(());
     }
     if !interactive() {
-        bail!("setup asks questions, so run it in a terminal:  ehiko setup");
+        bail!("setup asks questions, so run it in a terminal: ehiko setup");
     }
     println!("Welcome to Ehiko. Choose a few basics now. Press Enter to keep the choice in brackets.");
     let show_words = start_step()?;
@@ -463,7 +463,7 @@ pub fn offer(cmd: &str) {
     if !forced && !terminal {
         return;
     }
-    println!("Ehiko isn't set up yet. You can also do it later with  ehiko setup");
+    println!("Ehiko isn't set up yet. You can also do it later with ehiko setup");
     let go = yes("do you want to set up your choices now? [Y/n]: ", true).unwrap_or(false);
     if !go {
         println!("ok. Ehiko asks again next time, until it's set up\n");
@@ -471,10 +471,10 @@ pub fn offer(cmd: &str) {
     }
     println!();
     if let Err(e) = run(&Args::parse(&[]).unwrap_or_else(|_| unreachable!())) {
-        println!("setup stopped: {}. Run it again with  ehiko setup", e.0);
+        println!("setup stopped: {}. Run it again with ehiko setup", e.0);
     }
     if !cmd.is_empty() {
-        println!("\nnow running  ehiko {cmd}\n");
+        println!("\nnow running ehiko {cmd}\n");
     } else {
         println!();
     }

@@ -78,7 +78,7 @@ function render() {
     const old = !!st.old;
     app.replaceChildren(el("div", { class: "welcome" },
       checking ? el("div", { class: "think" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", { text: "Checking…" })) : null,
-      st.error && !checking ? el("div", { class: "card err", role: "status" }, el("h3", { text: old ? "Update ehiko" : "Couldn't reach your model" }), el("pre", { text: old ? st.error : st.error + "\\n\\nIf Ollama is installed, start it (open the Ollama app, or run  ollama serve) and check again. LM Studio, llama.cpp and vLLM work too: add them below." })) : null,
+      st.error && !checking ? el("div", { class: "card err", role: "status" }, el("h3", { text: old ? "Update ehiko" : "Couldn't reach your model" }), el("pre", { text: old ? st.error : st.error + "\\n\\nIf Ollama is installed, start it (open the Ollama app, or run ollama serve) and check again. LM Studio, llama.cpp and vLLM work too: add them below." })) : null,
       old ? null : el("p", { text: "Local AI on your own computer. Your code stays with you." }),
       old ? null : el("p", {}, "Get Ollama at ollama.com, then run ", el("code", { text: "ollama pull " + (st.model || "llama3.2") })),
       old ? null : btn("Add a model server…", { cls: "secondary", title: "LM Studio, llama.cpp, vLLM, another Ollama, or a teammate's shared model", click: () => send({ type: "addServer" }) }),

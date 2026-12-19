@@ -155,7 +155,7 @@ pub fn blame(r: &Repo, tip: Id, path: &str) -> Result<Vec<(Id, String)>> {
 fn tip(r: &Repo, a: &Args) -> Result<Id> {
     match a.get("--in-version") {
         Some(v) => r.resolve(v),
-        None => r.state.head.ok_or_else(|| err!("nothing saved yet — run  ehiko save \"message\" first")),
+        None => r.state.head.ok_or_else(|| err!("nothing saved yet — run ehiko save \"message\" first")),
     }
 }
 
@@ -163,7 +163,7 @@ pub fn search_cmd(a: &Args) -> Result<()> {
     let r = open_repo()?;
     let needle = a.pos.join(" ");
     if needle.trim().is_empty() {
-        bail!("write what to look for, like  ehiko search \"fn main\"");
+        bail!("write what to look for, like ehiko search \"fn main\"");
     }
     let exact = a.has("--case");
     let under = a.get("--path");
