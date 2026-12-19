@@ -50,6 +50,8 @@ At the end, setup lists the commands for more choices, such as `ehiko config` fo
 
 Run `ehiko upgrade` to install the newest release. Ehiko only installs a release whose manifest is signed with the Ehiko release key, and it checks the size and fingerprint of the download before it replaces anything. Run `ehiko upgrade --check` to see whether a newer release exists without installing it.
 
+Projects made by Ehiko 0.14 or older are converted the first time you open them, and their saved versions are kept. Ehiko leaves the old copy in a `.ehiko-unused-old` folder in the project. You can delete it once your project looks right. A team link from the old version isn't carried over, so run `ehiko invite` to work with others again.
+
 ### Uninstalling Ehiko
 
 Run `ehiko uninstall`. It lists what it will remove and asks you to type `uninstall` before it does anything. It stops background hosting, then removes your identity, settings, agents and backups, and the program if Ehiko's installer put it there. It removes the installer's PATH entry on Windows too. Your projects, the history in each project's `.ehiko` folder and the VS Code extension stay. With `--keep-data`, only the program is removed.

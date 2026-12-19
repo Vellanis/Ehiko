@@ -132,7 +132,7 @@ pub struct OpEntry {
     pub undone: bool,
 }
 
-fn enc_ops(ops: &[OpEntry]) -> Vec<u8> {
+pub(crate) fn enc_ops(ops: &[OpEntry]) -> Vec<u8> {
     let mut e = Enc::new();
     e.u32(ops.len() as u32);
     for o in ops {
@@ -141,7 +141,7 @@ fn enc_ops(ops: &[OpEntry]) -> Vec<u8> {
     e.finish()
 }
 
-fn dec_ops(b: &[u8]) -> Result<Vec<OpEntry>> {
+pub(crate) fn dec_ops(b: &[u8]) -> Result<Vec<OpEntry>> {
     let mut d = Dec::new(b);
     let n = d.u32()? as usize;
     let mut v = Vec::with_capacity(n);
@@ -264,7 +264,7 @@ pub struct Repo {
 }
 
 const FORMAT: &str = "format";
-const FORMAT_TEXT: &[u8] = b"ehiko plain 1\n";
+pub(crate) const FORMAT_TEXT: &[u8] = b"ehiko plain 1\n";
 
 pub fn is_project(dir: &Path) -> bool {
     let dot = dir.join(DOT);
@@ -385,17 +385,17 @@ fn check_format(dot: &Path) -> Result<()> {
     match fs::read(dot.join(FORMAT)) {
         Ok(b) if b == FORMAT_TEXT => Ok(()),
         Ok(_) => bail!("this project was made by a newer ehiko; run `ehiko upgrade`"),
-        Err(_) => bail!("this project was made by ehiko 0.14 or older, which encrypted its files. Open it with 0.14, run `ehiko export-git`, then run `ehiko import-git` with this version"),
+        Err(_) => bail!("this project's .ehiko folder is incomplete. Delete it and run  ehiko start  again; your files stay"),
     }
 }
 
-fn read_settled(abs: &Path) -> std::io::Result<Option<Vec<u8>>> {
+fn settled<T>(abs: &Path, f: impl Fn() -> std::io::Result<T>) -> std::io::Result<Option<T>> {
     let mut last = None;
-    for i in 0..5u32 {
-        match fs::read(abs) {
+    for i in 0..6u32 {
+        match f() {
             Ok(d) => return Ok(Some(d)),
             Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied) => {
-                if !abs.exists() {
+                if fs::symlink_metadata(abs).is_err_and(|m| m.kind() == std::io::ErrorKind::NotFound) {
                     return Ok(None);
                 }
                 last = Some(e);
@@ -408,6 +408,10 @@ fn read_settled(abs: &Path) -> std::io::Result<Option<Vec<u8>>> {
         Some(e) => Err(e),
         None => Ok(None),
     }
+}
+
+fn read_settled(abs: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    settled(abs, || fs::read(abs))
 }
 
 impl Repo {
@@ -429,6 +433,9 @@ impl Repo {
     pub fn open(start: &Path, id: Identity) -> Result<Repo> {
         let root = find_root(start)?;
         let dot = root.join(DOT);
+        if crate::legacy::is_old(&dot) {
+            crate::legacy::convert(&root, &id)?;
+        }
         check_format(&dot)?;
         hide_from_git(&root);
         let store = ObjectStore::open(&dot.join("objects"))?;
@@ -601,12 +608,13 @@ impl Repo {
         let mut out = Vec::new();
         let mut stack = vec![(String::new(), self.root.clone())];
         while let Some((rel, dir)) = stack.pop() {
-            let mut entries: Vec<_> = match fs::read_dir(&dir) {
-                Ok(list) => list.flatten().collect(),
-                Err(e) if !rel.is_empty() && (e.kind() == std::io::ErrorKind::NotFound || !dir.exists()) => {
+            let mut entries: Vec<_> = match settled(&dir, || fs::read_dir(&dir)) {
+                Ok(Some(list)) => list.flatten().collect(),
+                Ok(None) if !rel.is_empty() => {
                     skipped.lock().unwrap().push(format!("{rel}/"));
                     continue;
                 }
+                Ok(None) => return Err(err!("can't read the folder {}: it was removed", crate::util::display_path(&dir))),
                 Err(e) => return Err(err!("can't read the folder {}: {e}", crate::util::display_path(&dir))),
             };
             entries.sort_by_key(|e| e.file_name());
@@ -622,9 +630,10 @@ impl Repo {
                         stack.push((r, e.path()));
                     }
                 } else if ft.is_file() && !ign.ignored(&r, false) {
-                    match e.metadata() {
-                        Ok(m) => out.push((r, e.path(), m)),
-                        Err(x) if x.kind() == std::io::ErrorKind::NotFound || !e.path().exists() => skipped.lock().unwrap().push(r),
+                    let path = e.path();
+                    match settled(&path, || e.metadata()) {
+                        Ok(Some(m)) => out.push((r, path, m)),
+                        Ok(None) => skipped.lock().unwrap().push(r),
                         Err(x) => return Err(err!("can't read {r}: {x}")),
                     }
                 }

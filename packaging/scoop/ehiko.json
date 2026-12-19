@@ -1,15 +1,15 @@
 {
-  "version": "0.16.5",
+  "version": "0.16.6",
   "description": "Code hosting your team runs, with anonymous reviews, issues, checks and team rules",
   "homepage": "https://github.com/Vellanis/Ehiko",
   "license": "AGPL-3.0-only",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Vellanis/Ehiko/releases/download/v0.16.5/ehiko-windows-x86_64.exe#/ehiko.exe",
+      "url": "https://github.com/Vellanis/Ehiko/releases/download/v0.16.6/ehiko-windows-x86_64.exe#/ehiko.exe",
       "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
     },
     "arm64": {
-      "url": "https://github.com/Vellanis/Ehiko/releases/download/v0.16.5/ehiko-windows-aarch64.exe#/ehiko.exe",
+      "url": "https://github.com/Vellanis/Ehiko/releases/download/v0.16.6/ehiko-windows-aarch64.exe#/ehiko.exe",
       "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
     }
   },

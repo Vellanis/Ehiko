@@ -38,5 +38,6 @@ pub mod issues;
 pub mod practice;
 pub mod agent;
 pub mod uninstall;
+pub mod legacy;
 pub mod search;
 pub mod checks;

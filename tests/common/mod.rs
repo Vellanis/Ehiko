@@ -93,6 +93,15 @@ impl Env {
         self.run_pw(user, cwd, args, None)
     }
 
+    pub fn run_split(&self, user: &str, cwd: &str, args: &[&str]) -> (bool, String, String) {
+        let out = self.command(user, cwd, args, None).stdin(Stdio::null()).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).to_string(), String::from_utf8_lossy(&out.stderr).to_string())
+    }
+
+    pub fn spawn_piped(&self, user: &str, cwd: &str, args: &[&str]) -> Child {
+        self.command(user, cwd, args, None).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+    }
+
     pub fn run_pw(&self, user: &str, cwd: &str, args: &[&str], password: Option<&str>) -> String {
         let out = self.command(user, cwd, args, password).stdin(Stdio::null()).output().unwrap();
         let mut s = String::from_utf8_lossy(&out.stdout).to_string();
