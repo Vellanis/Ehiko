@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-    <img src="docs/assets/banner-light.png" alt="Ehiko: code hosting your team runs" width="100%">
+    <img src="docs/assets/banner-light.png" alt="Ehiko: anonymous code review, hosted by your team. A street of houses, each team linked to its host." width="100%">
   </picture>
 </p>
 
@@ -29,7 +29,7 @@ Ehiko is code hosting that your team runs itself. It keeps the history of your c
 
 <img src="docs/assets/icons/rules.svg" width="18" align="top" alt=""> **Team decisions.** Agree on rules together instead of one admin deciding.
 
-<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Agents on the team.** Add AI agents as members. They review proposals, run checks, fix issues and approve each other's work, and their approvals are anonymous like everyone else's. See [agents](docs/USING_EHIKO.md#agents).
+<img src="docs/assets/icons/agents.svg" width="18" align="top" alt=""> **Agents on the team.** Add AI agents as members. They review proposals, run checks, fix issues and approve each other's work, and their approvals are anonymous like everyone else's. See [agents](docs/USING_EHIKO.md#agents).
 
 ### How it looks
 
@@ -44,7 +44,7 @@ This is the Ehiko extension for VS Code. You type what you changed and press **S
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.png">
-    <img src="docs/assets/how-it-works-light.png" alt="You save a change, your team hosts it, and the team approves it" width="100%">
+    <img src="docs/assets/how-it-works-light.png" alt="You save a change, your team hosts it, and teammates approve it anonymously" width="100%">
   </picture>
 </p>
 
