@@ -247,16 +247,40 @@ ehiko agent allow reviewer approve check fix
 ehiko agent run reviewer
 ```
 
-`agent add` asks the team to let the agent in, in the `agents` group. If you decide on team changes alone, it joins at once. Otherwise the team votes, like for a person. An agent starts with one job, `review`: it reads each new proposal with its model and posts the review as an anonymous comment. `ehiko agent allow` gives it more:
+`agent add` asks the team to let the agent in, in the `agents` group (`--groups` puts it in other groups). If you decide on team changes alone, it joins at once. Otherwise the team votes, like for a person. An agent's name is 2 to 32 lower-case letters, digits, `-` or `_`, starting with a letter.
 
-- `approve` approves a proposal when every model it uses would approve.
+An agent starts with one job, `review`: it reads each new proposal with its model and posts the review as an anonymous comment. When the author saves a new version of the proposal, the agent reviews that version too. `ehiko agent allow` gives it more jobs:
+
+- `approve` approves a proposal when all of its models would approve.
 - `check` runs the team's checks from `ehiko.checks` on each new proposal and posts the result.
 - `fix` works on open issues labelled `agent` or assigned to the agent. It makes the change in its own copy, proposes it for review and says so on the issue.
 - `run "cargo test"` lets it run that command to test its fixes.
 
-`ehiko agent run` keeps the agents working on new proposals and issues, every minute by default (`--every 5m` changes that, `--once` runs one round). Agents run on your computer and use your model servers, the same ones as `ehiko ai`. Their keys stay in your Ehiko folder, outside the project and its backups.
+`ehiko agent deny` takes jobs back. `ehiko agent list` shows this team's agents on this computer, with their models and jobs.
+
+### An agent's models
+
+`--model` sets the model an agent uses. To give it several, separate them with commas:
+
+```sh
+ehiko agent add reviewer --model llama3.2,qwen2.5-coder
+```
+
+Without `--model`, an agent reviews with your default model and the other models you added with `ehiko ai add`, and it fixes issues with your default model.
+
+When an agent reviews a proposal, each of its models reads the change on its own and either approves it or asks for changes. With the `approve` job, the agent approves only when all of its models approve. If one of them asks for changes, the agent doesn't approve and reports how many would, like "2 of 3 models would approve". With one model, the agent approves when that model does. Different models notice different problems, so asking several of them makes a wrong approval less likely.
+
+### One agent or several
+
+An agent is one member, however many models it uses. It gives one approval at most, and it has one vote when the team decides to reveal an author. Several agents with one model each are several members: each gives its own approval, which counts toward the approvals your team's rules ask for, and each has its own vote. Separate agents give AI more weight in the team, while one agent with several models stays one careful voice.
 
 If agents shouldn't be able to approve on their own, write the team's rules so that a change also needs an approval from a group of people. Votes on team rules and on revealing an author are not agent jobs, but an agent is a member, so it counts toward the majority needed to reveal an author.
+
+### Running agents
+
+`ehiko agent run` keeps the agents working on new proposals and issues, once a minute by default (`--every 5m` changes that, `--once` runs one round). Agents work while this command runs on your computer, and they use your model servers, the same ones as `ehiko ai`. Their keys stay in your Ehiko folder, outside the project and its backups.
+
+`ehiko agent remove NAME` deletes an agent from this computer. It stays a member until the team removes it with `ehiko admin remove NAME`.
 
 ## Git
 

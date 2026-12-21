@@ -318,11 +318,11 @@ Agents are team members that an AI model runs on your computer. Their comments, 
 
 | Command | What it does |
 |---|---|
-| `ehiko agent add NAME [--model MODEL]` | Adds an agent to the team. It asks to join like a person, and you or the team let it in, in the `agents` group. |
-| `ehiko agent allow NAME JOBS` | Gives it jobs: `review` posts its model's review as an anonymous comment, `approve` approves when every model it uses would, `check` runs the team's checks, `fix` works on issues labelled `agent` or assigned to it and proposes a fix, and `run "COMMAND"` lets it run a command to test its fixes. |
+| `ehiko agent add NAME [--model A,B] [--groups G]` | Adds an agent to the team. It asks to join like a person, and you or the team let it in, in the `agents` group or the groups you name. `--model` takes one model or several separated by commas. Without it, the agent uses your models. |
+| `ehiko agent allow NAME JOBS` | Gives it jobs: `review` posts its model's review as an anonymous comment, `approve` approves when all of its models would, `check` runs the team's checks, `fix` works on issues labelled `agent` or assigned to it and proposes a fix, and `run "COMMAND"` lets it run a command to test its fixes. |
 | `ehiko agent deny NAME JOBS` | Takes jobs back. |
 | `ehiko agent list` | Lists this team's agents on this computer, with their model and jobs. |
-| `ehiko agent run [NAME] [--once] [--every 60s]` | Lets the agents work on new proposals and issues, once or on a schedule. |
+| `ehiko agent run [NAME] [--once] [--every 60s]` | Lets the agents work on new proposals and issues, once or on a schedule. They work while this command runs. |
 | `ehiko agent remove NAME` | Removes an agent from this computer. `ehiko admin remove NAME` takes it out of the team. |
 
 ## Less common
