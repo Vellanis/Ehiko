@@ -23,7 +23,7 @@ Ehiko is code hosting that your team runs itself. It keeps the history of your c
 
 ### What it's for
 
-<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Your own hosting.** Your team hosts its code on its own computers, with history stored compressed. No company runs a server for you.
+<img src="docs/assets/icons/hosted.svg" width="18" align="top" alt=""> **Your own hosting.** Your team hosts its code on its own computers, with history stored compressed. 
 
 <img src="docs/assets/icons/anonymous.svg" width="18" align="top" alt=""> **Anonymous reviews.** Approve, comment on lines, open issues and report test results anonymously, or add your name when you want.
 
@@ -104,4 +104,4 @@ Ehiko is free software under the [GNU Affero General Public License, version 3](
 If you appreciate the work or enjoyed using Ehiko feel free to star it!
 
 > [!WARNING]
-> **Ehiko is experimental and has not been audited.**
+> **Ehiko is experimental and has not been audited. Feel free to contact the founder to report bugs, suggest features, ask questions.**
